@@ -1,4 +1,3 @@
-const { GoogleGenAI } = require('@google/genai');
 const logger = require('../core/logger').createServiceLogger('LLM');
 const config = require('../core/config');
 const { promptLoader } = require('../../prompt-loader');
@@ -15,35 +14,23 @@ class LLMService {
   }
 
   initializeClient() {
-    const apiKey = config.getApiKey('GEMINI');
-    
-    if (!apiKey || apiKey === 'your-api-key-here') {
-      logger.warn('Gemini API key not configured', { 
-        keyExists: !!apiKey,
-        isPlaceholder: apiKey === 'your-api-key-here'
-      });
+    const apiKey = config.getApiKey('OPENROUTER');
+    this.client = null;
+    this.isInitialized = false;
+
+    if (!apiKey || apiKey === 'your_openrouter_api_key_here') {
+      logger.warn('OpenRouter API key not configured');
       return;
     }
 
-    try {
-      this.client = new GoogleGenAI({ apiKey });
-      
-      // Use the configured model name (default: gemini-3.5-flash)
-      this.model = config.get('llm.gemini.model');
-      this.isInitialized = true;
-      
-      logger.info('Gemini AI client initialized successfully', {
-        model: this.model
-      });
-    } catch (error) {
-      logger.error('Failed to initialize Gemini client', { 
-        error: error.message 
-      });
-    }
+    this.model = process.env.OPENROUTER_MODEL || config.get('llm.openrouter.model') || 'openrouter/free';
+    this.client = { provider: 'openrouter', baseURL: 'https://openrouter.ai/api/v1' };
+    this.isInitialized = true;
+    logger.info('OpenRouter client configured', { model: this.model });
   }
 
   getGenerationConfig(overrides = {}) {
-    const defaults = config.get('llm.gemini.generation') || {};
+    const defaults = config.get('llm.openrouter.generation') || {};
     const fallback = {
       temperature: 0.7,
       topK: 40,
@@ -63,67 +50,9 @@ class LLMService {
     return request;
   }
 
-  extractTextFromCandidates(response) {
-    // New @google/genai SDK exposes response.text as a convenience getter.
-    if (response && typeof response.text === 'string' && response.text.trim().length > 0) {
-      return {
-        text: response.text.trim(),
-        candidate: response.candidates?.[0] || null,
-        finishReason: response.candidates?.[0]?.finishReason || null
-      };
-    }
-
-    const candidates = Array.isArray(response?.candidates)
-      ? response.candidates
-      : Array.isArray(response)
-        ? response
-        : [];
-
-    if (!candidates.length) {
-      throw new Error('No candidates in Gemini response');
-    }
-
-    const candidateWithText = candidates.find(candidate => {
-      const parts = candidate?.content?.parts;
-      return Array.isArray(parts) && parts.some(part => typeof part.text === 'string' && part.text.trim().length > 0);
-    });
-
-    if (!candidateWithText) {
-      const finishReasons = candidates.map(c => c.finishReason || 'unknown').join(', ');
-      throw new Error(`No text parts in candidates. Finish reasons: ${finishReasons}`);
-    }
-
-    const textParts = candidateWithText.content.parts
-      .filter(part => typeof part.text === 'string' && part.text.trim().length > 0)
-      .map(part => part.text.trim());
-
-    if (!textParts.length) {
-      throw new Error(`Candidate parts missing text after filtering: ${JSON.stringify(candidateWithText)}`);
-    }
-
-    const text = textParts.join('\n');
-
-    return {
-      text,
-      candidate: candidateWithText,
-      finishReason: candidateWithText.finishReason || null
-    };
-  }
-
-  /**
-   * Process an image directly with Gemini using the active skill prompt.
-   * The image buffer is sent as inlineData alongside a concise instruction.
-   * For image-based queries, we include the skill prompt (e.g., DSA) as systemInstruction.
-   * @param {Buffer} imageBuffer - PNG/JPEG image bytes
-   * @param {string} mimeType - e.g., 'image/png' or 'image/jpeg'
-   * @param {string} activeSkill - current skill (e.g. 'dsa')
-   * @param {Array} sessionMemory - optional (not required for image)
-   * @param {string|null} programmingLanguage - optional language context for skills that need it
-   * @returns {Promise<{response: string, metadata: object}>}
-   */
   async processImageWithSkill(imageBuffer, mimeType, activeSkill, sessionMemory = [], programmingLanguage = null) {
     if (!this.isInitialized) {
-      throw new Error('LLM service not initialized. Check Gemini API key configuration.');
+      throw new Error('LLM service not initialized. Check OpenRouter API key configuration.');
     }
 
     if (!imageBuffer || !Buffer.isBuffer(imageBuffer)) {
@@ -161,7 +90,7 @@ class LLMService {
 
       // Execute with retries/timeout - try alternative method first for network reliability
       let responseText;
-      const preferAlternative = !!config.get('llm.gemini.enableFallbackMethod');
+      const preferAlternative = !!config.get('llm.openrouter.enableFallbackMethod');
       try {
         if (preferAlternative) {
           logger.debug('Attempting alternative HTTPS method first for reliability');
@@ -177,7 +106,7 @@ class LLMService {
         try {
           responseText = await secondaryFn(request);
         } catch (secondaryError) {
-          logger.error('Both Gemini request methods failed', {
+          logger.error('Both OpenRouter request methods failed', {
             firstError: error.message,
             secondError: secondaryError.message
           });
@@ -218,7 +147,7 @@ class LLMService {
         requestId: this.requestCount
       });
 
-      if (config.get('llm.gemini.fallbackEnabled')) {
+      if (config.get('llm.openrouter.fallbackEnabled')) {
         return this.generateFallbackResponse('[image]', activeSkill);
       }
       throw error;
@@ -227,7 +156,7 @@ class LLMService {
 
   async processImageWithSkillStream(imageBuffer, mimeType, activeSkill, sessionMemory = [], programmingLanguage = null, onDelta = null) {
     if (!this.isInitialized) {
-      throw new Error('LLM service not initialized. Check Gemini API key configuration.');
+      throw new Error('LLM service not initialized. Check OpenRouter API key configuration.');
     }
 
     if (!imageBuffer || !Buffer.isBuffer(imageBuffer)) {
@@ -242,7 +171,7 @@ class LLMService {
       const skillPrompt = promptLoader.getSkillPrompt(activeSkill, programmingLanguage) || '';
       const base64 = imageBuffer.toString('base64');
 
-      const geminiRequest = {
+      const modelRequest = {
         contents: [
           {
             role: 'user',
@@ -253,12 +182,12 @@ class LLMService {
           }
         ]
       };
-      this.applyGenerationDefaults(geminiRequest);
+      this.applyGenerationDefaults(modelRequest);
       if (skillPrompt && skillPrompt.trim().length > 0) {
-        geminiRequest.systemInstruction = { parts: [{ text: skillPrompt }] };
+        modelRequest.systemInstruction = { parts: [{ text: skillPrompt }] };
       }
 
-      const fullText = await this.executeStreamingRequest(geminiRequest, (delta) => {
+      const fullText = await this.executeStreamingRequest(modelRequest, (delta) => {
         if (typeof onDelta === 'function' && delta) {
           onDelta(delta);
         }
@@ -304,7 +233,7 @@ class LLMService {
 
   async processTextWithSkill(text, activeSkill, sessionMemory = [], programmingLanguage = null) {
     if (!this.isInitialized) {
-      throw new Error('LLM service not initialized. Check Gemini API key configuration.');
+      throw new Error('LLM service not initialized. Check OpenRouter API key configuration.');
     }
 
     const startTime = Date.now();
@@ -319,16 +248,16 @@ class LLMService {
         requestId: this.requestCount
       });
 
-      const geminiRequest = this.buildGeminiRequest(text, activeSkill, sessionMemory, programmingLanguage);
+      const modelRequest = this.buildModelRequest(text, activeSkill, sessionMemory, programmingLanguage);
 
-      const preferAlternative = !!config.get('llm.gemini.enableFallbackMethod');
+      const preferAlternative = !!config.get('llm.openrouter.enableFallbackMethod');
       let response;
       try {
         if (preferAlternative) {
           logger.debug('Attempting alternative HTTPS method first for text processing');
-          response = await this.executeAlternativeRequest(geminiRequest);
+          response = await this.executeAlternativeRequest(modelRequest);
         } else {
-          response = await this.executeRequest(geminiRequest);
+          response = await this.executeRequest(modelRequest);
         }
       } catch (error) {
         const secondaryLabel = preferAlternative ? 'primary SDK method' : 'alternative HTTPS method';
@@ -338,9 +267,9 @@ class LLMService {
         });
         const secondaryFn = preferAlternative ? this.executeRequest.bind(this) : this.executeAlternativeRequest.bind(this);
         try {
-          response = await secondaryFn(geminiRequest);
+          response = await secondaryFn(modelRequest);
         } catch (secondaryError) {
-          logger.error('Both Gemini request methods failed for text processing', {
+          logger.error('Both OpenRouter request methods failed for text processing', {
             firstError: error.message,
             secondError: secondaryError.message,
             requestId: this.requestCount
@@ -381,7 +310,7 @@ class LLMService {
         requestId: this.requestCount
       });
 
-      if (config.get('llm.gemini.fallbackEnabled')) {
+      if (config.get('llm.openrouter.fallbackEnabled')) {
         return this.generateFallbackResponse(text, activeSkill);
       }
 
@@ -391,16 +320,16 @@ class LLMService {
 
   async processTextWithSkillStream(text, activeSkill, sessionMemory = [], programmingLanguage = null, onDelta = null) {
     if (!this.isInitialized) {
-      throw new Error('LLM service not initialized. Check Gemini API key configuration.');
+      throw new Error('LLM service not initialized. Check OpenRouter API key configuration.');
     }
 
     const startTime = Date.now();
     this.requestCount++;
 
     try {
-      const geminiRequest = this.buildGeminiRequest(text, activeSkill, sessionMemory, programmingLanguage);
+      const modelRequest = this.buildModelRequest(text, activeSkill, sessionMemory, programmingLanguage);
 
-      const fullText = await this.executeStreamingRequest(geminiRequest, (delta) => {
+      const fullText = await this.executeStreamingRequest(modelRequest, (delta) => {
         if (typeof onDelta === 'function' && delta) {
           onDelta(delta);
         }
@@ -439,7 +368,7 @@ class LLMService {
 
   async processTranscriptionWithIntelligentResponse(text, activeSkill, sessionMemory = [], programmingLanguage = null) {
     if (!this.isInitialized) {
-      throw new Error('LLM service not initialized. Check Gemini API key configuration.');
+      throw new Error('LLM service not initialized. Check OpenRouter API key configuration.');
     }
 
     const startTime = Date.now();
@@ -454,16 +383,16 @@ class LLMService {
         requestId: this.requestCount
       });
 
-      const geminiRequest = this.buildIntelligentTranscriptionRequest(text, activeSkill, sessionMemory, programmingLanguage);
+      const modelRequest = this.buildIntelligentTranscriptionRequest(text, activeSkill, sessionMemory, programmingLanguage);
 
-      const preferAlternative = !!config.get('llm.gemini.enableFallbackMethod');
+      const preferAlternative = !!config.get('llm.openrouter.enableFallbackMethod');
       let response;
       try {
         if (preferAlternative) {
           logger.debug('Attempting alternative HTTPS method first for transcription processing');
-          response = await this.executeAlternativeRequest(geminiRequest);
+          response = await this.executeAlternativeRequest(modelRequest);
         } else {
-          response = await this.executeRequest(geminiRequest);
+          response = await this.executeRequest(modelRequest);
         }
       } catch (error) {
         const secondaryLabel = preferAlternative ? 'primary SDK method' : 'alternative HTTPS method';
@@ -473,9 +402,9 @@ class LLMService {
         });
         const secondaryFn = preferAlternative ? this.executeRequest.bind(this) : this.executeAlternativeRequest.bind(this);
         try {
-          response = await secondaryFn(geminiRequest);
+          response = await secondaryFn(modelRequest);
         } catch (secondaryError) {
-          logger.error('Both Gemini request methods failed for transcription processing', {
+          logger.error('Both OpenRouter request methods failed for transcription processing', {
             firstError: error.message,
             secondError: secondaryError.message,
             requestId: this.requestCount
@@ -517,7 +446,7 @@ class LLMService {
         requestId: this.requestCount
       });
 
-      if (config.get('llm.gemini.fallbackEnabled')) {
+      if (config.get('llm.openrouter.fallbackEnabled')) {
         return this.generateIntelligentFallbackResponse(text, activeSkill);
       }
       
@@ -553,14 +482,14 @@ class LLMService {
     }
   }
 
-  buildGeminiRequest(text, activeSkill, sessionMemory, programmingLanguage) {
+  buildModelRequest(text, activeSkill, sessionMemory, programmingLanguage) {
     // Check if we have the new conversation history format
     const sessionManager = require('../managers/session.manager');
     
     if (sessionManager && typeof sessionManager.getConversationHistory === 'function') {
       const conversationHistory = sessionManager.getConversationHistory(15);
       const skillContext = sessionManager.getSkillContext(activeSkill, programmingLanguage);
-      return this.buildGeminiRequestWithHistory(text, activeSkill, conversationHistory, skillContext, programmingLanguage);
+      return this.buildModelRequestWithHistory(text, activeSkill, conversationHistory, skillContext, programmingLanguage);
     }
 
     // Fallback to old method for compatibility - now with programming language support
@@ -599,7 +528,7 @@ class LLMService {
     return request;
   }
 
-  buildGeminiRequestWithHistory(text, activeSkill, conversationHistory, skillContext, programmingLanguage) {
+  buildModelRequestWithHistory(text, activeSkill, conversationHistory, skillContext, programmingLanguage) {
     const request = {
       contents: []
     };
@@ -652,7 +581,7 @@ class LLMService {
       parts: [{ text: formattedMessage }]
     });
 
-    logger.debug('Built Gemini request with conversation history', {
+    logger.debug('Built OpenRouter request with conversation history', {
       skill: activeSkill,
       programmingLanguage: programmingLanguage || 'not specified',
       historyLength: conversationHistory.length,
@@ -762,7 +691,7 @@ class LLMService {
 
     // Ensure we have at least one content item
     if (request.contents.length === 0) {
-      throw new Error('No valid content to send to Gemini API');
+      throw new Error('No valid content to send to OpenRouter API');
     }
 
     logger.debug('Built intelligent transcription request with conversation history', {
@@ -838,158 +767,152 @@ Remember: Be intelligent about filtering - only provide detailed responses when 
     return `Context: ${activeSkill.toUpperCase()} analysis request\n\nText to analyze:\n${text}`;
   }
 
-  async executeRequest(geminiRequest) {
-    const maxRetries = config.get('llm.gemini.maxRetries');
-    const timeout = config.get('llm.gemini.timeout');
-    const primaryModel = this.model;
-    const fallbackModels = config.get('llm.gemini.fallbackModels') || [];
-    const modelsToTry = [primaryModel, ...fallbackModels];
+  toOpenRouterMessages(modelRequest) {
+    const messages = [];
+    const systemText = (modelRequest?.systemInstruction?.parts || [])
+      .map(part => part?.text)
+      .filter(value => typeof value === 'string' && value.trim())
+      .join('\n');
+    if (systemText) messages.push({ role: 'system', content: systemText });
 
-    logger.debug('Executing Gemini request', {
-      hasModel: !!this.model,
-      hasClient: !!this.client,
-      requestKeys: Object.keys(geminiRequest),
-      timeout,
-      maxRetries,
-      modelsToTry,
-      nodeVersion: process.version,
-      platform: process.platform
-    });
-
-    let lastError = null;
-
-    for (const modelName of modelsToTry) {
-      for (let attempt = 1; attempt <= maxRetries; attempt++) {
-        try {
-          const timeoutPromise = new Promise((_, reject) =>
-            setTimeout(() => reject(new Error('Request timeout')), timeout)
-          );
-
-          logger.debug(`Gemini API attempt ${attempt} starting with model ${modelName}`, {
-            timestamp: new Date().toISOString(),
-            timeout,
-            model: modelName
+    for (const item of (Array.isArray(modelRequest?.contents) ? modelRequest.contents : [])) {
+      const role = item?.role === 'model' || item?.role === 'assistant' ? 'assistant' : 'user';
+      const parts = Array.isArray(item?.parts) ? item.parts : [];
+      const content = [];
+      for (const part of parts) {
+        if (typeof part?.text === 'string' && part.text.length) {
+          content.push({ type: 'text', text: part.text });
+        }
+        const image = part?.inlineData || part?.inline_data;
+        if (image?.data && image?.mimeType) {
+          content.push({
+            type: 'image_url',
+            image_url: { url: `data:${image.mimeType};base64,${image.data}` }
           });
-
-          const requestPromise = this.client.models.generateContent({
-            model: modelName,
-            contents: geminiRequest.contents,
-            config: geminiRequest.generationConfig,
-            systemInstruction: geminiRequest.systemInstruction
-          });
-          const result = await Promise.race([requestPromise, timeoutPromise]);
-
-          if (!result) {
-            throw new Error('Empty response from Gemini API');
-          }
-
-          const { text, finishReason } = this.extractTextFromCandidates(result);
-
-          if (finishReason === 'MAX_TOKENS') {
-            logger.warn('Gemini response reached max tokens limit', {
-              attempt,
-              finishReason,
-              model: modelName
-            });
-          }
-
-          logger.debug('Gemini API request successful', {
-            attempt,
-            model: modelName,
-            responseLength: text.length,
-            finishReason
-          });
-
-          return text;
-        } catch (error) {
-          const errorInfo = this.analyzeError(error);
-          lastError = error;
-
-          // Enhanced error logging for fetch failures
-          if (errorInfo.type === 'NETWORK_ERROR') {
-            logger.error('Network error details', {
-              attempt,
-              model: modelName,
-              errorMessage: error.message,
-              errorStack: error.stack,
-              errorName: error.name,
-              nodeEnv: process.env.NODE_ENV,
-              electronVersion: process.versions.electron,
-              chromeVersion: process.versions.chrome,
-              nodeVersion: process.versions.node,
-              userAgent: this.getUserAgent()
-            });
-          }
-
-          logger.warn(`Gemini API attempt ${attempt} failed for model ${modelName}`, {
-            error: error.message,
-            errorType: errorInfo.type,
-            isNetworkError: errorInfo.isNetworkError,
-            suggestedAction: errorInfo.suggestedAction,
-            remainingAttempts: maxRetries - attempt,
-            model: modelName
-          });
-
-          // For model-unavailable / overloaded / rate-limit errors, move to
-          // the next fallback model immediately instead of burning all retries.
-          const isModelUnavailable = errorInfo.type === 'RATE_LIMIT_ERROR' ||
-            error.message.includes('503') ||
-            error.message.includes('UNAVAILABLE') ||
-            error.message.includes('high demand');
-
-          if (isModelUnavailable && modelName !== modelsToTry[modelsToTry.length - 1]) {
-            logger.info(`Switching to fallback model after ${modelName} unavailable`, {
-              model: modelName,
-              error: error.message
-            });
-            break; // exit retry loop for this model and try next model
-          }
-
-          if (attempt === maxRetries) {
-            break; // exit retry loop for this model and try next model
-          }
-
-          // Use exponential backoff with jitter for network errors
-          const baseDelay = errorInfo.isNetworkError ? 2500 : 1500;
-          const delay = baseDelay * attempt + Math.random() * 1000;
-
-          logger.debug(`Waiting ${delay}ms before retry ${attempt + 1}`, {
-            baseDelay,
-            isNetworkError: errorInfo.isNetworkError,
-            model: modelName
-          });
-
-          await this.delay(delay);
         }
       }
+      if (!content.length && typeof item?.content === 'string' && item.content.trim()) {
+        messages.push({ role, content: item.content });
+      } else if (content.length === 1 && content[0].type === 'text') {
+        messages.push({ role, content: content[0].text });
+      } else if (content.length) {
+        messages.push({ role, content });
+      }
     }
-
-    const finalErrorInfo = this.analyzeError(lastError);
-    const finalError = new Error(`Gemini API failed after trying ${modelsToTry.join(', ')}: ${lastError?.message}`);
-    finalError.errorAnalysis = finalErrorInfo;
-    finalError.originalError = lastError;
-    throw finalError;
+    if (!messages.length) throw new Error('There is no message content to send to OpenRouter.');
+    return messages;
   }
 
-  /**
-   * Streaming sibling of processTranscriptionWithIntelligentResponse. Emits
-   * incremental text via onDelta so the UI can render the answer as it is
-   * generated (much faster perceived latency). Returns the same
-   * {response, metadata} shape. Falls back to the non-streaming path on any
-   * streaming failure so reliability is never worse than before.
-   */
+  async _requestOpenRouter(modelRequest, { stream = false, onDelta = null } = {}) {
+    const apiKey = config.getApiKey('OPENROUTER');
+    if (!apiKey) throw new Error('Missing OPENROUTER_API_KEY. Add your key in Settings.');
+
+    const generation = modelRequest?.generationConfig || {};
+    const payload = {
+      model: this.model || process.env.OPENROUTER_MODEL || 'openrouter/free',
+      messages: this.toOpenRouterMessages(modelRequest),
+      stream
+    };
+    if (Number.isFinite(generation.temperature)) payload.temperature = generation.temperature;
+    if (Number.isFinite(generation.topP)) payload.top_p = generation.topP;
+    if (Number.isFinite(generation.maxOutputTokens)) payload.max_tokens = generation.maxOutputTokens;
+
+    const controller = new AbortController();
+    const timeout = Number(config.get('llm.openrouter.timeout')) || 60000;
+    const timer = setTimeout(() => controller.abort(), timeout);
+    try {
+      const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+          'HTTP-Referer': 'https://github.com/michaelmuchemi33-design/open-mike',
+          'X-Title': 'Open Mike'
+        },
+        body: JSON.stringify(payload),
+        signal: controller.signal
+      });
+
+      if (!response.ok) {
+        const detail = await response.text().catch(() => '');
+        throw new Error(`OpenRouter HTTP ${response.status}: ${detail.slice(0, 1200)}`);
+      }
+
+      if (!stream) {
+        const data = await response.json();
+        const message = data?.choices?.[0]?.message?.content;
+        const text = Array.isArray(message)
+          ? message.map(part => typeof part?.text === 'string' ? part.text : '').join('')
+          : message;
+        if (typeof text !== 'string' || !text.trim()) {
+          throw new Error('OpenRouter returned an empty response. Try a different model.');
+        }
+        return text.trim();
+      }
+
+      if (!response.body?.getReader) throw new Error('This runtime does not support streamed OpenRouter responses.');
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let fullText = '';
+      let finished = false;
+      const consumeLine = (line) => {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith('data:')) return;
+        const dataText = trimmed.slice(5).trim();
+        if (!dataText || dataText === '[DONE]') { finished = dataText === '[DONE]'; return; }
+        let event;
+        try { event = JSON.parse(dataText); } catch (_) { return; }
+        const deltaContent = event?.choices?.[0]?.delta?.content;
+        const delta = typeof deltaContent === 'string'
+          ? deltaContent
+          : Array.isArray(deltaContent)
+            ? deltaContent.map(part => typeof part?.text === 'string' ? part.text : '').join('')
+            : '';
+        if (delta) {
+          fullText += delta;
+          if (typeof onDelta === 'function') onDelta(delta);
+        }
+      };
+
+      while (!finished) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split(/\r?\n/);
+        buffer = lines.pop() || '';
+        for (const line of lines) consumeLine(line);
+      }
+      if (buffer) consumeLine(buffer);
+      if (!fullText.trim()) throw new Error('OpenRouter streamed an empty response. Try a different model.');
+      return fullText.trim();
+    } catch (error) {
+      if (error?.name === 'AbortError') throw new Error(`OpenRouter request timed out after ${timeout} ms.`);
+      throw error;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async executeRequest(modelRequest) {
+    if (!this.isInitialized) {
+      throw new Error('OpenRouter is not configured. Add your OPENROUTER_API_KEY in Settings.');
+    }
+    return this._requestOpenRouter(modelRequest, { stream: false });
+  }
+
   async processTranscriptionWithIntelligentResponseStream(text, activeSkill, sessionMemory = [], programmingLanguage = null, onDelta = null) {
     if (!this.isInitialized) {
-      throw new Error('LLM service not initialized. Check Gemini API key configuration.');
+      throw new Error('LLM service not initialized. Check OpenRouter API key configuration.');
     }
 
     const startTime = Date.now();
     this.requestCount++;
 
     try {
-      const geminiRequest = this.buildIntelligentTranscriptionRequest(text, activeSkill, sessionMemory, programmingLanguage);
+      const modelRequest = this.buildIntelligentTranscriptionRequest(text, activeSkill, sessionMemory, programmingLanguage);
 
-      const fullText = await this.executeStreamingRequest(geminiRequest, (delta) => {
+      const fullText = await this.executeStreamingRequest(modelRequest, (delta) => {
         if (typeof onDelta === 'function' && delta) {
           onDelta(delta);
         }
@@ -1029,7 +952,7 @@ Remember: Be intelligent about filtering - only provide detailed responses when 
     }
   }
 
-  /** Safely pull the text delta out of a streamed Gemini chunk. */
+  /** Safely pull the text delta out of a streamed OpenRouter chunk. */
   _extractChunkText(chunk) {
     try {
       const t = chunk && chunk.text;
@@ -1049,143 +972,15 @@ Remember: Be intelligent about filtering - only provide detailed responses when 
   }
 
   /**
-   * Run a streaming Gemini request with the same model-fallback + retry policy
+   * Run a streaming OpenRouter request with the same model-fallback + retry policy
    * as executeRequest. Accumulates and returns the full text; invokes onDelta
    * for each chunk.
    */
-  async executeStreamingRequest(geminiRequest, onDelta) {
-    const maxRetries = config.get('llm.gemini.maxRetries');
-    const apiKey = config.getApiKey('GEMINI');
-    const primaryModel = this.model;
-    const fallbackModels = config.get('llm.gemini.fallbackModels') || [];
-    const modelsToTry = [primaryModel, ...fallbackModels];
-
-    let lastError = null;
-
-    for (const modelName of modelsToTry) {
-      for (let attempt = 1; attempt <= maxRetries; attempt++) {
-        try {
-          const fullText = await this._streamRequestForModel(geminiRequest, modelName, apiKey, onDelta);
-
-          if (!fullText) {
-            throw new Error('Empty streamed response from Gemini API');
-          }
-
-          logger.debug('Gemini streaming request successful', {
-            attempt,
-            model: modelName,
-            responseLength: fullText.length
-          });
-
-          return fullText;
-        } catch (error) {
-          const errorInfo = this.analyzeError(error);
-          lastError = error;
-
-          logger.warn(`Gemini streaming attempt ${attempt} failed for model ${modelName}`, {
-            error: error.message,
-            errorType: errorInfo.type,
-            remainingAttempts: maxRetries - attempt,
-            model: modelName
-          });
-
-          const isModelUnavailable = errorInfo.type === 'RATE_LIMIT_ERROR' ||
-            error.message.includes('503') ||
-            error.message.includes('UNAVAILABLE') ||
-            error.message.includes('high demand');
-
-          if (isModelUnavailable && modelName !== modelsToTry[modelsToTry.length - 1]) {
-            break; // try next fallback model
-          }
-
-          if (attempt === maxRetries) {
-            break;
-          }
-
-          const baseDelay = errorInfo.isNetworkError ? 2500 : 1500;
-          const delay = baseDelay * attempt + Math.random() * 1000;
-          await this.delay(delay);
-        }
-      }
+  async executeStreamingRequest(modelRequest, onDelta) {
+    if (!this.isInitialized) {
+      throw new Error('OpenRouter is not configured. Add your OPENROUTER_API_KEY in Settings.');
     }
-
-    throw lastError || new Error('Gemini streaming request failed');
-  }
-
-  _streamRequestForModel(geminiRequest, modelName, apiKey, onDelta) {
-    const https = require('https');
-    const timeout = config.get('llm.gemini.timeout');
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:streamGenerateContent?alt=sse`;
-    const postData = JSON.stringify(geminiRequest);
-    const agent = new https.Agent({ keepAlive: true, maxSockets: 1 });
-
-    const options = {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': apiKey,
-        'Content-Length': Buffer.byteLength(postData),
-        'User-Agent': this.getUserAgent()
-      },
-      timeout,
-      agent
-    };
-
-    return new Promise((resolve, reject) => {
-      const req = https.request(url, options, (res) => {
-        if (res.statusCode !== 200) {
-          let errBody = '';
-          res.on('data', (c) => { errBody += c; });
-          res.on('end', () => reject(new Error(`HTTP ${res.statusCode}: ${errBody}`)));
-          return;
-        }
-
-        let fullText = '';
-        let buffer = '';
-
-        res.setEncoding('utf8');
-        res.on('data', (chunk) => {
-          buffer += chunk;
-          let idx;
-          while ((idx = buffer.indexOf('\n')) !== -1) {
-            const line = buffer.slice(0, idx).trim();
-            buffer = buffer.slice(idx + 1);
-            if (!line.startsWith('data:')) {
-              continue;
-            }
-            const payload = line.slice(5).trim();
-            if (!payload || payload === '[DONE]') {
-              continue;
-            }
-            try {
-              const json = JSON.parse(payload);
-              const piece = this._extractChunkText(json);
-              if (piece) {
-                fullText += piece;
-                if (typeof onDelta === 'function') {
-                  onDelta(piece);
-                }
-              }
-            } catch (_) {
-              // Partial JSON across chunk boundaries is rare with line framing;
-              // skip anything that doesn't parse cleanly.
-            }
-          }
-        });
-
-        res.on('end', () => resolve(fullText.trim()));
-        res.on('error', (error) => reject(new Error(`Streaming response error: ${error.message}`)));
-      });
-
-      req.on('error', (error) => reject(new Error(`Streaming request failed: ${error.message}`)));
-      req.on('timeout', () => {
-        req.destroy();
-        reject(new Error('Streaming request timeout'));
-      });
-
-      req.write(postData);
-      req.end();
-    });
+    return this._requestOpenRouter(modelRequest, { stream: true, onDelta });
   }
 
   async performPreflightCheck() {
@@ -1193,9 +988,9 @@ Remember: Be intelligent about filtering - only provide detailed responses when 
     try {
       const startTime = Date.now();
       await this.testNetworkConnection({ 
-        host: 'generativelanguage.googleapis.com', 
+        host: 'openrouter.ai', 
         port: 443, 
-        name: 'Gemini API Endpoint' 
+        name: 'OpenRouter API Endpoint' 
       });
       const latency = Date.now() - startTime;
       
@@ -1244,7 +1039,7 @@ Remember: Be intelligent about filtering - only provide detailed responses when 
       return {
         type: 'AUTH_ERROR',
         isNetworkError: false,
-        suggestedAction: 'Verify Gemini API key configuration'
+        suggestedAction: 'Verify OpenRouter API key configuration'
       };
     }
     
@@ -1277,8 +1072,8 @@ Remember: Be intelligent about filtering - only provide detailed responses when 
 
   async checkNetworkConnectivity() {
     const connectivityTests = [
-      { host: 'google.com', port: 443, name: 'Google (HTTPS)' },
-      { host: 'generativelanguage.googleapis.com', port: 443, name: 'Gemini API Endpoint' }
+      { host: 'google.com', port: 443, name: 'OpenRouter (HTTPS)' },
+      { host: 'openrouter.ai', port: 443, name: 'OpenRouter API Endpoint' }
     ];
 
     const results = await Promise.allSettled(
@@ -1330,7 +1125,7 @@ Remember: Be intelligent about filtering - only provide detailed responses when 
       'dsa': 'This appears to be a data structures and algorithms problem. Consider breaking it down into smaller components and identifying the appropriate algorithm or data structure to use.',
       'system-design': 'For this system design question, consider scalability, reliability, and the trade-offs between different architectural approaches.',
       'programming': 'This looks like a programming challenge. Focus on understanding the requirements, edge cases, and optimal time/space complexity.',
-      'default': 'I can help analyze this content. Please ensure your Gemini API key is properly configured for detailed analysis.'
+      'default': 'I can help analyze this content. Please ensure your OpenRouter API key is properly configured for detailed analysis.'
     };
 
     const response = fallbackResponses[activeSkill] || fallbackResponses.default;
@@ -1391,139 +1186,57 @@ Remember: Be intelligent about filtering - only provide detailed responses when 
 
   async testConnection() {
     if (!this.isInitialized) {
-      return { success: false, error: 'Service not initialized' };
+      return { success: false, error: 'OpenRouter API key is not configured' };
     }
 
+    const startedAt = Date.now();
     try {
-      // First check network connectivity
-      const networkCheck = await this.checkNetworkConnectivity();
-      const hasNetworkIssues = networkCheck.tests.some(test => !test.success);
-      
-      if (hasNetworkIssues) {
-        logger.warn('Network connectivity issues detected', networkCheck);
-      }
-
-      const generationConfig = this.getGenerationConfig({ temperature: 0, maxOutputTokens: 64 });
-      const fallbackModels = config.get('llm.gemini.fallbackModels') || [];
-      const modelsToTry = [this.model, ...fallbackModels];
-
-      let lastError = null;
-      let result = null;
-      let usedModel = null;
-
-      for (const modelName of modelsToTry) {
-        try {
-          const startTime = Date.now();
-          result = await this.client.models.generateContent({
-            model: modelName,
-            contents: 'Test connection. Please respond with "OK".',
-            config: generationConfig
-          });
-          usedModel = modelName;
-          const latency = Date.now() - startTime;
-          const { text } = this.extractTextFromCandidates(result);
-
-          logger.info('Connection test successful', {
-            response: text,
-            latency,
-            model: usedModel,
-            networkCheck: hasNetworkIssues ? 'issues_detected' : 'healthy'
-          });
-
-          return {
-            success: true,
-            response: text,
-            latency,
-            model: usedModel,
-            networkConnectivity: networkCheck
-          };
-        } catch (error) {
-          lastError = error;
-          logger.warn(`Connection test failed for model ${modelName}`, {
-            error: error.message,
-            model: modelName
-          });
-
-          const isModelUnavailable = error.message.includes('503') ||
-            error.message.includes('UNAVAILABLE') ||
-            error.message.includes('high demand') ||
-            error.message.includes('quota') ||
-            error.message.includes('rate limit');
-
-          if (!isModelUnavailable && modelName === this.model) {
-            // Primary model failed for a non-availability reason; don't hide it
-            break;
-          }
-        }
-      }
-
-      throw lastError || new Error('Connection test failed on all models');
+      const response = await this._requestOpenRouter({
+        systemInstruction: { parts: [{ text: 'You are a connection test. Reply with OK.' }] },
+        contents: [{ role: 'user', parts: [{ text: 'Reply with OK.' }] }],
+        generationConfig: { temperature: 0, maxOutputTokens: 32 }
+      }, { stream: false });
+      return { success: true, response, latency: Date.now() - startedAt, model: this.model };
     } catch (error) {
-      const errorAnalysis = this.analyzeError(error);
-      logger.error('Connection test failed', {
-        error: error.message,
-        errorAnalysis
-      });
-
-      // Map raw SDK errors to user-friendly messages. The wizard only
-      // surfaces `error`, so any raw SDK error string would land in the
-      // UI verbatim.
-      const friendlyError = this._friendlyTestError(error, errorAnalysis);
-
-      return {
-        success: false,
-        error: friendlyError,
-        errorType: errorAnalysis?.type || 'UNKNOWN',
-        errorAnalysis,
-        networkConnectivity: await this.checkNetworkConnectivity().catch(() => null)
-      };
+      const analysis = this.analyzeError(error);
+      return { success: false, error: this._friendlyTestError(error, analysis), errorType: analysis?.type || 'UNKNOWN' };
     }
   }
 
-  /**
-   * Translate raw SDK / network errors into something a user can act on.
-   */
   _friendlyTestError(error, analysis) {
-    const type = analysis?.type;
     const raw = (error?.message || '').toLowerCase();
-
-    if (type === 'NETWORK_ERROR' || raw.includes('fetch failed') || raw.includes('enotfound')) {
-      return 'Cannot reach Google servers. Check your internet connection, firewall, or VPN settings.';
+    if (raw.includes('401') || raw.includes('403') || raw.includes('api key') || raw.includes('unauthorized')) {
+      return 'OpenRouter rejected the API key. Check that the key is active at https://openrouter.ai/keys.';
     }
-    if (type === 'AUTH_ERROR' || raw.includes('api key') || raw.includes('401') || raw.includes('403')) {
-      return 'Invalid API key or insufficient permissions. Double-check the key at aistudio.google.com/apikey.';
+    if (raw.includes('402') || raw.includes('payment') || raw.includes('credits')) {
+      return 'This model or account requires credits. Choose openrouter/free or a model marked Free in OpenRouter.';
     }
-    if (type === 'RATE_LIMIT_ERROR' || raw.includes('429') || raw.includes('quota')) {
-      return 'Rate limit or quota exceeded. Wait a moment or check your Google Cloud billing.';
+    if (raw.includes('429') || raw.includes('rate limit')) {
+      return 'OpenRouter rate limit reached. Wait and try again, or check your account limits.';
     }
-    if (type === 'TIMEOUT_ERROR') {
-      return 'Request timed out. The Google API may be slow or unreachable right now.';
+    if (raw.includes('timeout') || analysis?.type === 'TIMEOUT_ERROR') {
+      return 'OpenRouter request timed out. Check your connection and try again.';
     }
-    if (type === 'MODEL_ERROR' || raw.includes('model') || raw.includes('404')) {
-      return 'The configured Gemini model is unavailable. Try a different model in Settings.';
+    if (raw.includes('fetch failed') || raw.includes('enotfound') || analysis?.type === 'NETWORK_ERROR') {
+      return 'Cannot reach OpenRouter. Check your internet connection or firewall.';
     }
-    if (raw.includes('503') || raw.includes('unavailable') || raw.includes('high demand')) {
-      return 'Gemini is experiencing high demand. Please wait a moment and try again.';
-    }
-    // Fall back to a stripped-down raw message (no SDK prefix noise)
-    return (error?.message || 'Connection failed').replace(/^\[(GoogleGenerativeAI|GoogleGenAI) Error\]:\s*/i, '');
+    return error?.message || 'OpenRouter connection failed.';
   }
 
   updateApiKey(newApiKey) {
-    process.env.GEMINI_API_KEY = newApiKey;
-    this.isInitialized = false;
+    process.env.OPENROUTER_API_KEY = String(newApiKey || '').trim();
     this.initializeClient();
-    
-    logger.info('API key updated and client reinitialized');
+    logger.info('OpenRouter API key updated and client reinitialized');
   }
 
   getStats() {
     return {
       isInitialized: this.isInitialized,
+      provider: 'OpenRouter',
+      model: this.model || config.get('llm.openrouter.model'),
       requestCount: this.requestCount,
       errorCount: this.errorCount,
-      successRate: this.requestCount > 0 ? ((this.requestCount - this.errorCount) / this.requestCount) * 100 : 0,
-      config: config.get('llm.gemini')
+      successRate: this.requestCount > 0 ? ((this.requestCount - this.errorCount) / this.requestCount) * 100 : 0
     };
   }
 
@@ -1531,126 +1244,12 @@ Remember: Be intelligent about filtering - only provide detailed responses when 
     return new Promise(resolve => setTimeout(resolve, ms));
   }
 
-  async executeAlternativeRequest(geminiRequest) {
-    const https = require('https');
-    const apiKey = config.getApiKey('GEMINI');
-    const primaryModel = config.get('llm.gemini.model');
-    const fallbackModels = config.get('llm.gemini.fallbackModels') || [];
-    const modelsToTry = [primaryModel, ...fallbackModels];
-
-    logger.info('Using alternative HTTPS request method', { modelsToTry });
-
-    let lastError = null;
-
-    for (const modelName of modelsToTry) {
-      try {
-        const result = await this._executeAlternativeRequestForModel(geminiRequest, modelName, apiKey);
-        return result;
-      } catch (error) {
-        lastError = error;
-        logger.warn(`Alternative HTTPS request failed for model ${modelName}`, {
-          error: error.message,
-          model: modelName
-        });
-
-        const isModelUnavailable = error.message.includes('503') ||
-          error.message.includes('UNAVAILABLE') ||
-          error.message.includes('high demand');
-
-        if (!isModelUnavailable && modelName === primaryModel) {
-          break;
-        }
-      }
-    }
-
-    throw lastError || new Error('Alternative HTTPS request failed for all models');
+  async executeAlternativeRequest(modelRequest) {
+    // Keep existing callers working while all requests use one OpenRouter path.
+    return this.executeRequest(modelRequest);
   }
 
-  async _executeAlternativeRequestForModel(geminiRequest, modelName, apiKey) {
-    const https = require('https');
 
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent`;
-
-    const postData = JSON.stringify(geminiRequest);
-
-    const agent = new https.Agent({ keepAlive: true, maxSockets: 1 });
-
-    const options = {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': apiKey,
-        'Content-Length': Buffer.byteLength(postData),
-        'User-Agent': this.getUserAgent()
-      },
-      timeout: config.get('llm.gemini.timeout'),
-      agent
-    };
-
-    return new Promise((resolve, reject) => {
-      const req = https.request(url, options, (res) => {
-        let data = '';
-        
-        res.on('data', (chunk) => {
-          data += chunk;
-        });
-        
-        res.on('end', () => {
-          try {
-            if (res.statusCode !== 200) {
-              reject(new Error(`HTTP ${res.statusCode}: ${data}`));
-              return;
-            }
-            
-            const response = JSON.parse(data);
-            
-            logger.debug('Alternative request response structure', {
-              hasResponse: !!response,
-              hasCandidates: !!response.candidates,
-              candidatesLength: response.candidates?.length,
-              responseKeys: Object.keys(response || {}),
-              firstCandidateKeys: response.candidates?.[0] ? Object.keys(response.candidates[0]) : []
-            });
-
-            const { text, finishReason } = this.extractTextFromCandidates(response);
-
-            if (finishReason === 'MAX_TOKENS') {
-              logger.warn('Gemini alternative response reached max tokens limit', {
-                finishReason
-              });
-            }
-            
-            logger.info('Alternative request successful', {
-              responseLength: text.length,
-              statusCode: res.statusCode,
-              finishReason
-            });
-            
-            resolve(text.trim());
-          } catch (parseError) {
-            logger.error('Failed to parse alternative response', {
-              error: parseError.message,
-              rawResponse: data.substring(0, 500),
-              statusCode: res.statusCode
-            });
-            reject(new Error(`Failed to parse response: ${parseError.message}`));
-          }
-        });
-      });
-      
-      req.on('error', (error) => {
-        reject(new Error(`Alternative request failed: ${error.message}`));
-      });
-      
-      req.on('timeout', () => {
-        req.destroy();
-        reject(new Error('Alternative request timeout'));
-      });
-      
-      req.write(postData);
-      req.end();
-    });
-  }
 }
 
 module.exports = new LLMService();

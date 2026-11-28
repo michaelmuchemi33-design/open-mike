@@ -6,7 +6,7 @@
  * everything via the electronAPI bridge exposed by preload.js:
  *
  *   1. Welcome
- *   2. Gemini API key entry + live connection test
+ *   2. OpenRouter API key entry + live connection test
  *   3. Speech provider choice (Whisper / Azure / Skip)
  *   4. Whisper detect + (optional) install — only shown when whisper
  *   5. Star-the-repo prompt + summary
@@ -42,8 +42,8 @@
   // ── State ─────────────────────────────────────────────────────────
   const state = {
     step: 0,
-    geminiKey: '',
-    geminiConfigured: false, // a key already exists in .env from a prior run
+    openrouterKey: '',
+    openrouterConfigured: false, // a key already exists in .env from a prior run
     speechProvider: null, // 'whisper' | 'azure' | 'skip'
     azureKey: '',
     azureRegion: '',
@@ -136,7 +136,7 @@
         return true;
       case 'apikey':
         // A key already in .env is enough — don't force a re-entry.
-        return !!state.geminiKey.trim() || state.geminiConfigured;
+        return !!state.openrouterKey.trim() || state.openrouterConfigured;
       case 'speech':
         if (state.speechProvider === 'azure') {
           return !!state.azureKey.trim() && !!state.azureRegion.trim();
@@ -155,7 +155,7 @@
   }
 
   // ── Wire up: API key ──────────────────────────────────────────────
-  const geminiInput = $('#geminiKey');
+  const openrouterInput = $('#openrouterKey');
   const toggleVis = $('#toggleVis');
   const keyStatus = $('#keyStatus');
 
@@ -176,9 +176,9 @@
     txt.textContent = text;
   }
 
-  geminiInput.addEventListener('input', () => {
-    state.geminiKey = geminiInput.value.trim();
-    if (!state.geminiKey) {
+  openrouterInput.addEventListener('input', () => {
+    state.openrouterKey = openrouterInput.value.trim();
+    if (!state.openrouterKey) {
       keyStatus.style.display = 'none';
     } else if (keyStatus.classList.contains('success')) {
       // Keep success state — they had a valid key, may be editing
@@ -188,8 +188,8 @@
   });
 
   toggleVis.addEventListener('click', () => {
-    const showing = geminiInput.type === 'text';
-    geminiInput.type = showing ? 'password' : 'text';
+    const showing = openrouterInput.type === 'text';
+    openrouterInput.type = showing ? 'password' : 'text';
     toggleVis.innerHTML = showing
       ? '<i class="fas fa-eye"></i>'
       : '<i class="fas fa-eye-slash"></i>';
@@ -451,9 +451,9 @@
   function populateSummary() {
     const rows = [];
     rows.push({
-      label: '<i class="fas fa-key"></i> Gemini API',
-      value: (state.geminiKey || state.geminiConfigured) ? 'Configured' : 'Missing',
-      cls: (state.geminiKey || state.geminiConfigured) ? 'ok' : 'skip',
+      label: '<i class="fas fa-key"></i> OpenRouter API',
+      value: (state.openrouterKey || state.openrouterConfigured) ? 'Configured' : 'Missing',
+      cls: (state.openrouterKey || state.openrouterConfigured) ? 'ok' : 'skip',
     });
     if (state.speechProvider === 'whisper') {
       rows.push({
@@ -491,9 +491,9 @@
 
   $('#starBtn').addEventListener('click', () => {
     if (window.electronAPI && window.electronAPI.openExternal) {
-      window.electronAPI.openExternal('https://github.com/TechyCSR/OpenCluely');
+      window.electronAPI.openExternal('https://github.com/michaelmuchemi33-design/open-mike');
     } else {
-      window.open('https://github.com/TechyCSR/OpenCluely', '_blank');
+      window.open('https://github.com/michaelmuchemi33-design/open-mike', '_blank');
     }
   });
   $('#skipStarBtn').addEventListener('click', () => {
@@ -514,16 +514,16 @@
     const name = currentScreenName();
     if (!canAdvance()) {
       // Lightly nudge the user
-      if (name === 'apikey') setKeyStatus('error', 'Enter a Gemini API key');
+      if (name === 'apikey') setKeyStatus('error', 'Enter a OpenRouter API key');
       return;
     }
 
     // Persist settings on speech selection (Azure path), since we
-    // already saved geminiKey on test; do it here too if user skipped
+    // already saved openrouterKey on test; do it here too if user skipped
     // testing.
-    if (name === 'apikey' && state.geminiKey && window.electronAPI) {
+    if (name === 'apikey' && state.openrouterKey && window.electronAPI) {
       try {
-        await window.electronAPI.saveSettings({ geminiKey: state.geminiKey });
+        await window.electronAPI.saveSettings({ openrouterKey: state.openrouterKey });
       } catch (_) { /* surfaced elsewhere */ }
     }
     if (name === 'speech' && window.electronAPI) {
@@ -655,17 +655,17 @@
   // ── Boot ──────────────────────────────────────────────────────────
   showScreen('welcome');
 
-  // Pre-populate Gemini key from existing .env (if any) so users with
+  // Pre-populate OpenRouter key from existing .env (if any) so users with
   // a partial config don't have to retype.
   if (window.electronAPI && window.electronAPI.getFirstRunStatus) {
     window.electronAPI.getFirstRunStatus().then((s) => {
-      if (s && s.geminiConfigured) {
+      if (s && s.openrouterConfigured) {
         // We can't read the key back (settings returns empty for keys),
         // but we can mark status as success if the env file already has one
         // and let the user advance without retyping it.
-        state.geminiConfigured = true;
+        state.openrouterConfigured = true;
         setKeyStatus('success', 'Already configured — click Continue');
-        geminiInput.placeholder = '•••••••••••••••• (already set)';
+        openrouterInput.placeholder = '•••••••••••••••• (already set)';
       }
     }).catch(() => {});
   }

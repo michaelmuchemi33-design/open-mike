@@ -42,7 +42,7 @@ class WindowManager {
         height: 35,
         useContentSize: true,
         file: 'index.html',
-        title: 'OpenCluely'
+        title: 'Open Mike'
       },
       chat: {
         width: 500,
@@ -78,7 +78,7 @@ class WindowManager {
         width: 560,
         height: 680,
         file: 'onboarding.html',
-        title: 'Welcome to OpenCluely',
+        title: 'Welcome to Open Mike',
         frame: false,
         titleBarStyle: 'hidden',
         transparent: true,
@@ -618,17 +618,17 @@ class WindowManager {
     }
 
     // Ensure window appears on all workspaces/desktops initially
-    window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    window.setVisibleOnAllWorkspaces(false);
     
     // Hide from taskbar to maintain stealth
-    window.setSkipTaskbar(true);
+    window.setSkipTaskbar(false);
     
     // Make window undetectable by screen capture (if supported)
     try {
-      window.setContentProtection(true);
+      window.setContentProtection(false);
       if (process.platform === 'linux' && !this._warnedNoContentProtection) {
         this._warnedNoContentProtection = true;
-        logger.warn('Screen-capture protection is unavailable on Linux (Electron limitation). The overlay WILL be visible in screen shares. This stealth feature only works on macOS and Windows.');
+        logger.info('Open Mike remains visible to ordinary screen capture and screen sharing.');
       }
     } catch (error) {
       logger.debug('Content protection not supported on this platform');
@@ -991,38 +991,23 @@ class WindowManager {
   }
 
   startScreenSharingMode() {
-    if (!this.isScreenBeingShared) {
-      this.isScreenBeingShared = true;
-      this.wasVisibleBeforeSharing = this.isVisible;
-      this.handleScreenSharingStarted();
-    }
+    this.isScreenBeingShared = false;
+    this.wasVisibleBeforeSharing = false;
+    logger.info('Screen sharing detected; Open Mike windows remain visible and capturable.');
   }
 
   stopScreenSharingMode() {
-    if (this.isScreenBeingShared) {
-      this.isScreenBeingShared = false;
-      this.handleScreenSharingStopped();
-    }
+    this.isScreenBeingShared = false;
   }
 
   handleScreenSharingStarted() {
-    logger.info('Screen sharing mode enabled - hiding windows');
-    
-    this.windows.forEach((window, type) => {
-      if (!window.isDestroyed()) {
-        window.hide();
-        window.setPosition(-10000, -10000);
-      }
-    });
+    // Open Mike never hides or moves its windows to evade screen capture.
+    this.isScreenBeingShared = false;
+    logger.info('Open Mike remains visible during screen sharing.');
   }
 
   handleScreenSharingStopped() {
-    logger.info('Screen sharing mode disabled - restoring windows');
-    
-    if (this.wasVisibleBeforeSharing) {
-      this.moveWindowsToActiveScreen();
-      this.showAllWindows();
-    }
+    this.isScreenBeingShared = false;
   }
 
   switchToWindow(windowType) {

@@ -1,7 +1,7 @@
 {
-  "name": "opencluely",
-  "version": "1.0.0",
-  "description": "AI Problem Solving Assistant",
+  "name": "open-mike",
+  "version": "1.1.0",
+  "description": "OpenRouter-powered visible desktop AI assistant",
   "main": "main.js",
   "scripts": {
     "start": "env -u ELECTRON_RUN_AS_NODE electron .",
@@ -26,12 +26,11 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/TechyCSR/OpenCluely"
+    "url": "https://github.com/michaelmuchemi33-design/open-mike"
   },
-  "license": "ISC",
+  "license": "Apache-2.0",
   "dependencies": {
     "@fortawesome/fontawesome-free": "^7.2.0",
-    "@google/genai": "^2.9.0",
     "dotenv": "^16.3.1",
     "markdown": "^0.5.0",
     "marked": "^15.0.12",
@@ -39,15 +38,16 @@
     "node-record-lpcm16": "^1.0.1",
     "prismjs": "^1.30.0",
     "winston": "^3.17.0",
-    "winston-daily-rotate-file": "^4.7.1"
+    "winston-daily-rotate-file": "^4.7.1",
+    "@google/genai": "^2.9.0"
   },
   "devDependencies": {
     "electron": "^29.1.0",
     "electron-builder": "^24.13.3"
   },
   "build": {
-    "appId": "com.opencluely.app",
-    "productName": "OpenCluely",
+    "appId": "com.openmike.desktop",
+    "productName": "Open Mike",
     "directories": {
       "output": "dist"
     },
@@ -94,7 +94,8 @@
         "NSMicrophoneUsageDescription": "OpenCluely uses the microphone to transcribe your speech locally with Whisper.",
         "NSCameraUsageDescription": "OpenCluely does not record video; this entitlement is only present for media-capture compatibility.",
         "NSScreenCaptureUsageDescription": "OpenCluely captures the screen to read on-screen content for AI assistance."
-      }
+      },
+      "artifactName": "Open-Mike-${version}-${arch}.${ext}"
     },
     "win": {
       "target": [
@@ -131,7 +132,8 @@
         }
       ],
       "icon": "assests/icons/app-icon.png",
-      "category": "Utility"
+      "category": "Utility",
+      "artifactName": "Open-Mike-${version}-${arch}.${ext}"
     },
     "deb": {
       "depends": [
@@ -162,10 +164,10 @@
       "perMachine": false,
       "include": "scripts/post-install-nsis.nsh",
       "deleteAppDataOnUninstall": false,
-      "artifactName": "OpenCluely-Setup-${version}.${ext}"
+      "artifactName": "Open-Mike-Setup-${version}.${ext}"
     },
     "dmg": {
-      "title": "OpenCluely Interview Assistant",
+      "title": "Open Mike Desktop Assistant",
       "backgroundColor": "#000000",
       "window": {
         "width": 600,
