@@ -56,7 +56,8 @@ assert(speech.includes('OPEN_MIKE_LOCAL_WHISPER'), 'Legacy local Whisper migrati
 assert(speech.includes('await this.transcriptionPromise'), 'Stop-time transcription drain missing');
 
 const llm = read('src/services/llm.service.js');
-assert(llm.includes("model: this.model || process.env.OPENROUTER_MODEL || 'openrouter/free'"), 'OpenRouter free router default missing');
+assert(llm.includes("model: selectedModel"), 'OpenRouter model routing missing');
+assert(llm.includes("selectedModel !== 'openrouter/free'"), 'Free router should choose its own providers');
 assert((llm.match(/const response = await this.executeRequest\(modelRequest\);/g) || []).length === 2, 'Both non-streaming LLM response declarations must be fixed');
 assert(llm.includes('CV PROFILE:'), 'CV context injection missing');
 
@@ -70,9 +71,10 @@ assert(windowManager.includes("window.setAlwaysOnTop(true, level)"), 'Visible ov
 assert(windowManager.includes("window.setContentProtection(false)"), 'Overlay must remain visible in screen capture');
 assert(windowManager.includes('win.showInactive()'), 'Overlay should not steal browser keyboard focus');
 assert(windowManager.includes("const level = process.platform === 'win32' ? 'screen-saver' : 'floating'"), 'Windows overlay topmost level missing');
-const recordingHandler = windowManager.match(/handleRecordingStarted\\(\\) \\{([\\s\\S]*?)\\n  \\}/);
-assert(recordingHandler, 'Recording handler missing');
-assert(!recordingHandler[1].includes('showChatWindow'), 'Recording must not open the large chat window');
+const recordingStart = windowManager.indexOf('  handleRecordingStarted() {');
+const recordingEnd = windowManager.indexOf('  handleRecordingStopped()', recordingStart);
+assert(recordingStart >= 0 && recordingEnd > recordingStart, 'Recording handler missing');
+assert(!windowManager.slice(recordingStart, recordingEnd).includes('showChatWindow'), 'Recording must not open the large chat window');
 assert(windowManager.includes('this.isOverlayWindowType(type)'), 'Overlay window type separation missing');
 
 const mainSource = read('main.js');
@@ -82,6 +84,8 @@ assert(mainSource.includes('getVoiceResponseTarget()'), 'Voice response target s
 const settings = read('settings.html');
 assert.strictEqual((settings.match(/id=["']openrouterModel["']/g) || []).length, 1, 'OpenRouter model field must exist exactly once');
 assert(settings.includes('uploadCVButton'), 'CV upload control missing');
+assert(settings.includes('id="testOpenRouterButton"'), 'OpenRouter connection test button missing');
+assert(settings.includes('<option value="overlay" selected>Floating overlay only</option>'), 'Overlay-only response target must be the default');
 
 console.log('Open Mike 1.9.1 smoke checks passed.');
 console.log(`Checked ${jsFiles.length} JavaScript files, HTML IDs, package versions, OpenRouter STT, LLM, CV wiring, and visible overlay behaviour.`);
