@@ -55,7 +55,7 @@ class WindowManager {
         height: 480,
         file: 'llm-response.html',
         title: 'AI Response',
-        alwaysOnTop: false
+        alwaysOnTop: true
       },
       settings: {
         width: 400,
@@ -216,8 +216,8 @@ class WindowManager {
       show: false, // Never show during creation, use showOnCurrentDesktop instead
       title: windowConfig.title,
       skipTaskbar: false,
-      alwaysOnTop: false,
-      visibleOnAllWorkspaces: false,
+      alwaysOnTop: type === 'main' || type === 'llmResponse',
+      visibleOnAllWorkspaces: type === 'main' || type === 'llmResponse',
       fullscreenable: false,
       // Platform-specific always-on-top settings
       ...(process.platform === 'darwin' && {
@@ -456,7 +456,7 @@ class WindowManager {
     
     // Show window on current desktop if requested
     if (showOnCreate) {
-      this.showOnCurrentDesktop(window);
+      this.showOnCurrentDesktop(window, type);
     }
 
     logger.debug('Window created successfully', {
@@ -469,17 +469,52 @@ class WindowManager {
     return window;
   }
 
-  applyVisibilityDefaults(window, type) {
-    // Ordinary desktop visibility: taskbar, task switcher and screen capture.
-    try {
-      window.setAlwaysOnTop(false);
-      window.setSkipTaskbar(false);
-      window.setVisibleOnAllWorkspaces(false);
-      window.setContentProtection(false);
-      logger.debug('Configured normal, share-visible desktop window', { type });
-    } catch (error) {
-      logger.warn('Could not apply normal window visibility settings', { type, error: error.message });
+  isOverlayWindowType(type) {
+    return type === 'main' || type === 'llmResponse';
+  }
+
+  getWindowType(window) {
+    for (const [type, candidate] of this.windows.entries()) {
+      if (candidate === window) return type;
     }
+    return null;
+  }
+
+  applyWindowStacking(window, type) {
+    if (!window || window.isDestroyed()) return false;
+    const overlay = this.isOverlayWindowType(type);
+    try {
+      if (overlay) {
+        // Keep the visible overlay above maximized/full-screen browser windows.
+        // It remains a normal taskbar-visible window and stays capturable.
+        const level = process.platform === 'win32' ? 'screen-saver' : 'floating';
+        window.setAlwaysOnTop(true, level);
+        if (process.platform !== 'win32') {
+          window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+        }
+      } else {
+        window.setAlwaysOnTop(false);
+        window.setVisibleOnAllWorkspaces(false);
+      }
+      window.setSkipTaskbar(false);
+      window.setContentProtection(false);
+      return window.isAlwaysOnTop() === overlay;
+    } catch (error) {
+      logger.warn('Could not apply desktop window stacking', { type, overlay, error: error.message });
+      return false;
+    }
+  }
+
+  applyVisibilityDefaults(window, type) {
+    const overlay = this.isOverlayWindowType(type);
+    const success = this.applyWindowStacking(window, type);
+    logger.info('Configured visible desktop window', {
+      type,
+      overlay,
+      alwaysOnTop: success,
+      screenCaptureProtection: false,
+      taskbarVisible: true
+    });
   }
 
   positionWindow(window, type) {
@@ -545,11 +580,13 @@ class WindowManager {
     const mainX = adjustedMainX;
     const mainY = startY;
     mainWindow.setPosition(mainX, mainY);
+    this.applyWindowStacking(mainWindow, 'main');
     
     // Position LLM response window below with gap
     const llmX = adjustedLlmX;
     const llmY = startY + mainHeight + this.windowGap;
     llmWindow.setPosition(llmX, llmY);
+    this.applyWindowStacking(llmWindow, 'llmResponse');
     
     // Update stored position (use main window position as reference)
     this.boundWindowsPosition = { x: adjustedMainX, y: startY };
@@ -612,16 +649,21 @@ class WindowManager {
     });
   }
 
-  showOnCurrentDesktop(win) {
+  showOnCurrentDesktop(win, explicitType = null) {
     if (!win || win.isDestroyed()) return;
     try {
-      win.setVisibleOnAllWorkspaces(false);
-      win.setAlwaysOnTop(false);
-      win.setSkipTaskbar(false);
-      win.show();
-      win.focus();
+      const type = explicitType || this.getWindowType(win);
+      this.applyWindowStacking(win, type);
+      if (this.isOverlayWindowType(type)) {
+        // Show above the browser without stealing its keyboard focus.
+        win.showInactive();
+        win.moveTop();
+      } else {
+        win.show();
+        win.focus();
+      }
     } catch (error) {
-      logger.warn('Could not show desktop window normally', { error: error.message });
+      logger.warn('Could not show desktop window normally', { type: explicitType, error: error.message });
     }
   }
 
@@ -859,37 +901,28 @@ class WindowManager {
     return this.isInteractive;
   }
 
-  // New method to enforce always-on-top for all windows
   enforceAlwaysOnTopForAllWindows() {
-    this.windows.forEach((window) => {
-      if (!window.isDestroyed()) window.setAlwaysOnTop(false);
+    const results = {};
+    this.windows.forEach((window, type) => {
+      if (window && !window.isDestroyed()) {
+        const applied = this.applyWindowStacking(window, type);
+        results[type] = {
+          expectedAlwaysOnTop: this.isOverlayWindowType(type),
+          isAlwaysOnTop: window.isAlwaysOnTop(),
+          applied
+        };
+      }
     });
-    logger.info('Open Mike windows use normal desktop stacking.');
+    logger.info('Visible overlay stacking refreshed', { results });
+    return results;
   }
 
   forceAlwaysOnTopForAllWindows() {
-    this.enforceAlwaysOnTopForAllWindows();
-    logger.info('Manually enforced always-on-top for all windows');
+    return this.enforceAlwaysOnTopForAllWindows();
   }
 
-  // Debug method to test and verify always-on-top functionality
   testAlwaysOnTopForAllWindows() {
-    const results = {};
-    this.windows.forEach((window, type) => {
-      if (!window.isDestroyed()) {
-        window.setAlwaysOnTop(false);
-        window.setSkipTaskbar(false);
-        results[type] = {
-          success: true,
-          isAlwaysOnTop: window.isAlwaysOnTop(),
-          isVisible: window.isVisible(),
-          isDestroyed: window.isDestroyed()
-        };
-      } else {
-        results[type] = { success: false, error: 'Window is destroyed' };
-      }
-    });
-    return results;
+    return this.enforceAlwaysOnTopForAllWindows();
   }
 
   showLLMResponse(content, metadata = {}) {
@@ -898,11 +931,6 @@ class WindowManager {
       contentLength: content.length,
       skill: metadata.skill
     });
-
-    if (this.isScreenBeingShared) {
-      logger.warn('LLM response blocked due to screen sharing mode');
-      return;
-    }
 
     const llmWindow = this.windows.get('llmResponse');
     if (!llmWindow) {
@@ -940,11 +968,6 @@ class WindowManager {
   }
 
   showLLMLoading() {
-    if (this.isScreenBeingShared) {
-      logger.warn('LLM loading blocked due to screen sharing mode');
-      return;
-    }
-
     const llmWindow = this.windows.get('llmResponse');
     if (llmWindow) {
       logger.debug('Showing LLM loading state');
@@ -1032,7 +1055,7 @@ class WindowManager {
 
   expandLLMWindow(contentMetrics = null) {
     const llmWindow = this.windows.get('llmResponse');
-    if (!llmWindow || this.isScreenBeingShared) return;
+    if (!llmWindow) return;
 
     const optimalSize = this.calculateOptimalWindowSize(contentMetrics);
     
@@ -1299,12 +1322,8 @@ class WindowManager {
         
         window.setPosition(Math.round(newX), Math.round(newY));
         
-        // Ensure always-on-top is maintained after moving
-        if (process.platform === 'darwin') {
-          window.setAlwaysOnTop(false);
-        } else {
-          window.setAlwaysOnTop(false);
-        }
+        // Preserve the correct z-order after moving between displays.
+        this.applyWindowStacking(window, type);
         
         // Ensure window appears on current desktop if it's visible
         if (window.isVisible()) {
@@ -1430,17 +1449,16 @@ class WindowManager {
 
   handleRecordingStarted() {
     this.isRecording = true;
-    this.showChatWindow();
-    // Notify all windows about recording state
+    // Keep the desktop in compact overlay mode. Chat opens only through the
+    // user's explicit chat shortcut/button, never automatically on microphone start.
     this.broadcastToAllWindows('recording-started');
-    logger.debug('Recording started, chat window shown');
+    logger.debug('Recording started; compact overlay remains active');
   }
 
   handleRecordingStopped() {
     this.isRecording = false;
-    // Notify all windows about recording state
     this.broadcastToAllWindows('recording-stopped');
-    logger.debug('Recording stopped, chat window kept visible for the response');
+    logger.debug('Recording stopped; compact overlay remains active');
   }
 
   broadcastSkillChange(skill) {
