@@ -1,0 +1,2 @@
+Open Mike 1.9.0 Windows x64 release candidate.
+This commit triggers the Windows-only smoke-check and installer release workflow.
