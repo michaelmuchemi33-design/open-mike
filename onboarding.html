@@ -781,10 +781,20 @@
             <section class="screen" data-screen="speech">
                 <h1>Speech Recognition</h1>
                 <p class="subtitle">
-                    How would you like to capture audio? You can change this later in Settings.
+                    Recommended: use OpenRouter Whisper Turbo with the API key you already tested. No separate Python, PyTorch, or model download is needed. Audio is sent to OpenRouter for transcription.
                 </p>
 
                 <div class="choice-list" id="speechChoices">
+                    <div class="choice-card" data-value="openrouter">
+                        <div class="choice-icon"><i class="fas fa-bolt"></i></div>
+                        <div class="choice-text">
+                            <div class="choice-title">OpenRouter Whisper Turbo — Recommended</div>
+                            <div class="choice-desc">
+                                Fast cloud transcription using your existing OpenRouter key. No Python installation or local Whisper download. Requires internet; short microphone clips are sent to OpenRouter.
+                            </div>
+                        </div>
+                        <div class="choice-radio"></div>
+                    </div>
                     <div class="choice-card" data-value="whisper">
                         <div class="choice-icon"><i class="fas fa-microphone"></i></div>
                         <div class="choice-text">
