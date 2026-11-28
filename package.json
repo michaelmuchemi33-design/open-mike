@@ -1,7 +1,7 @@
 {
   "name": "open-mike",
-  "version": "1.9.0",
-  "description": "OpenRouter-powered visible desktop AI assistant",
+  "version": "1.9.1",
+  "description": "OpenRouter-powered visible floating desktop assistant",
   "main": "main.js",
   "scripts": {
     "start": "env -u ELECTRON_RUN_AS_NODE electron .",
