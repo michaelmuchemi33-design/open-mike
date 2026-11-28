@@ -1492,7 +1492,7 @@ class ApplicationController {
   }
 
   getVoiceResponseTarget() {
-    const configured = String(process.env.WHISPER_RESPONSE_TARGET || 'both').trim().toLowerCase();
+    const configured = String(process.env.WHISPER_RESPONSE_TARGET || 'overlay').trim().toLowerCase();
     return ['chat', 'overlay', 'both'].includes(configured) ? configured : 'both';
   }
 
@@ -1598,7 +1598,7 @@ class ApplicationController {
       whisperDevice: process.env.WHISPER_DEVICE || "auto",
       whisperCaptureMode: process.env.WHISPER_CAPTURE_MODE ||
         (process.env.WHISPER_MANUAL_CAPTURE === "true" ? "manual" : "vad"),
-      whisperResponseTarget: process.env.WHISPER_RESPONSE_TARGET || "both",
+      whisperResponseTarget: process.env.WHISPER_RESPONSE_TARGET || "overlay",
       whisperSegmentMs: process.env.WHISPER_SEGMENT_MS || "4000",
       openrouterKey: process.env.OPENROUTER_API_KEY || "",
 
