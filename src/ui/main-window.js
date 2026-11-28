@@ -444,6 +444,14 @@ class MainWindowUI {
                 this.applyMicVisibility();
             });
 
+            window.electronAPI.onSpeechError((event, data) => {
+                this.isRecording = false;
+                this._stopRendererAudioCapture();
+                const message = data && data.error ? String(data.error) : 'Speech recognition failed. Check your microphone and OpenRouter connection.';
+                this.showNotification(message, 'error');
+                this.loadSpeechAvailability();
+            });
+
             // Listen for coding language changes from other windows
             window.electronAPI.onCodingLanguageChanged((event, data) => {
                 if (data && data.language && this.languageSelect) {
