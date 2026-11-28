@@ -17,6 +17,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const whisperResponseTargetSelect = document.getElementById('whisperResponseTarget');
     const whisperSegmentMsInput = document.getElementById('whisperSegmentMs');
     const openrouterKeyInput = document.getElementById('openrouterKey');
+    const testOpenRouterButton = document.getElementById('testOpenRouterButton');
+    const openrouterConnectionStatus = document.getElementById('openrouterConnectionStatus');
     const openrouterModelInput = document.getElementById('openrouterModel');
     const windowGapInput = document.getElementById('windowGap');
     const codingLanguageSelect = document.getElementById('codingLanguage');
@@ -236,6 +238,32 @@ document.addEventListener('DOMContentLoaded', () => {
             if (input) input.disabled = provider !== 'whisper';
         });
     };
+
+    if (testOpenRouterButton) {
+        testOpenRouterButton.addEventListener('click', async () => {
+            if (!window.electronAPI?.testOpenRouterConnection) return;
+            testOpenRouterButton.disabled = true;
+            if (openrouterConnectionStatus) openrouterConnectionStatus.textContent = 'Testing OpenRouter…';
+            try {
+                const saved = await window.electronAPI.saveSettings({
+                    openrouterKey: openrouterKeyInput ? openrouterKeyInput.value.trim() : '',
+                    openrouterModel: openrouterModelInput ? openrouterModelInput.value.trim() || 'openrouter/free' : 'openrouter/free'
+                });
+                if (!saved?.success) throw new Error(saved?.error || 'Could not save OpenRouter settings.');
+                const result = await window.electronAPI.testOpenRouterConnection();
+                if (result?.success) {
+                    const latency = Number.isFinite(result.latency) ? ` · ${result.latency} ms` : '';
+                    if (openrouterConnectionStatus) openrouterConnectionStatus.textContent = `Connected · ${result.model || 'OpenRouter'}${latency}`;
+                } else {
+                    throw new Error(result?.error || 'OpenRouter test failed.');
+                }
+            } catch (error) {
+                if (openrouterConnectionStatus) openrouterConnectionStatus.textContent = `Failed: ${error.message}`;
+            } finally {
+                testOpenRouterButton.disabled = false;
+            }
+        });
+    }
 
     // Add event listeners for all inputs
     const inputs = [
