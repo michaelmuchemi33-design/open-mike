@@ -36,7 +36,7 @@ for (const file of jsFiles) {
 
 function assertUniqueIds(file) {
   const html = read(file);
-  const ids = [...html.matchAll(/\\bid=["']([^"']+)["']/g)].map(match => match[1]);
+  const ids = [...html.matchAll(/\bid=["']([^"']+)["']/g)].map(match => match[1]);
   const seen = new Set();
   const duplicates = new Set();
   for (const id of ids) {
@@ -80,6 +80,7 @@ assert(windowManager.includes('this.isOverlayWindowType(type)'), 'Overlay window
 const mainSource = read('main.js');
 assert(mainSource.includes("WHISPER_RESPONSE_TARGET || 'overlay'"), 'Overlay-only voice response default missing');
 assert(mainSource.includes('getVoiceResponseTarget()'), 'Voice response target selection missing');
+assert(mainSource.includes('compact overlay retained'), 'Global mic shortcut must retain the compact overlay');
 
 const settings = read('settings.html');
 assert.strictEqual((settings.match(/id=["']openrouterModel["']/g) || []).length, 1, 'OpenRouter model field must exist exactly once');
