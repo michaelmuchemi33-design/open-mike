@@ -45,7 +45,7 @@
     openrouterKey: '',
     openrouterConfigured: false, // a key already exists in .env from a prior run
     openrouterTested: false,
-    speechProvider: null, // 'whisper' | 'azure' | 'skip'
+    speechProvider: 'openrouter', // Recommended: reuses the existing OpenRouter key; no Python setup
     azureKey: '',
     azureRegion: '',
     whisperCmd: null,
@@ -225,7 +225,10 @@
   }
 
   // ── Wire up: Speech choices ───────────────────────────────────────
-  $$('#speechChoices .choice-card').forEach((card) => {
+  const recommendedSpeechCard = $('#speechChoices [data-value="openrouter"]');
+  if (recommendedSpeechCard) recommendedSpeechCard.classList.add('selected');
+
+  $('#speechChoices .choice-card').forEach((card) => {
     card.addEventListener('click', () => {
       const value = card.dataset.value;
       state.speechProvider = value;
@@ -484,7 +487,13 @@
       value: (state.openrouterKey || state.openrouterConfigured) ? 'Configured' : 'Missing',
       cls: (state.openrouterKey || state.openrouterConfigured) ? 'ok' : 'skip',
     });
-    if (state.speechProvider === 'whisper') {
+    if (state.speechProvider === 'openrouter') {
+      rows.push({
+        label: '<i class="fas fa-microphone"></i> Speech',
+        value: 'OpenRouter Whisper Turbo',
+        cls: 'ok',
+      });
+    } else if (state.speechProvider === 'whisper') {
       rows.push({
         label: '<i class="fas fa-microphone"></i> Speech',
         value: state.whisperDetected ? `Whisper (${state.whisperCmd || 'cli'})` : 'Whisper (not installed)',
