@@ -17,6 +17,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const whisperResponseTargetSelect = document.getElementById('whisperResponseTarget');
     const whisperSegmentMsInput = document.getElementById('whisperSegmentMs');
     const openrouterKeyInput = document.getElementById('openrouterKey');
+    const openrouterModelInput = document.getElementById('openrouterModel');
     const windowGapInput = document.getElementById('windowGap');
     const codingLanguageSelect = document.getElementById('codingLanguage');
     const activeSkillSelect = document.getElementById('activeSkill');
@@ -88,6 +89,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (whisperResponseTargetSelect) whisperResponseTargetSelect.value = settings.whisperResponseTarget || 'both';
         if (whisperSegmentMsInput) whisperSegmentMsInput.value = settings.whisperSegmentMs || '';
         if (openrouterKeyInput) openrouterKeyInput.value = settings.openrouterKey || '';
+        if (openrouterModelInput) openrouterModelInput.value = settings.openrouterModel || 'openrouter/free';
         if (windowGapInput) windowGapInput.value = settings.windowGap || '';
 
         // Set C++ as default if no coding language is specified
@@ -147,6 +149,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (whisperResponseTargetSelect) settings.whisperResponseTarget = whisperResponseTargetSelect.value;
         if (whisperSegmentMsInput) settings.whisperSegmentMs = whisperSegmentMsInput.value;
         if (openrouterKeyInput) settings.openrouterKey = openrouterKeyInput.value;
+        if (openrouterModelInput) settings.openrouterModel = openrouterModelInput.value.trim() || 'openrouter/free';
         if (windowGapInput) settings.windowGap = windowGapInput.value;
         if (codingLanguageSelect) settings.codingLanguage = codingLanguageSelect.value;
         if (activeSkillSelect) settings.activeSkill = activeSkillSelect.value;
@@ -163,6 +166,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const azureGroup = document.getElementById('azureFields');
         const whisperGroup = document.getElementById('whisperFields');
         const azureNote = document.getElementById('azureFieldsNote');
+        const openrouterNote = document.getElementById('openrouterFieldsNote');
 
         if (azureGroup) {
             azureGroup.style.display = provider === 'azure' ? '' : 'none';
@@ -172,6 +176,9 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         if (azureNote) {
             azureNote.style.display = provider === 'azure' ? '' : 'none';
+        }
+        if (openrouterNote) {
+            openrouterNote.style.display = provider === 'openrouter' ? '' : 'none';
         }
 
         // Also toggle disabled attribute for any leftover direct field refs
@@ -196,6 +203,7 @@ document.addEventListener('DOMContentLoaded', () => {
         whisperResponseTargetSelect,
         whisperSegmentMsInput,
         openrouterKeyInput,
+        openrouterModelInput,
         windowGapInput
     ];
 
