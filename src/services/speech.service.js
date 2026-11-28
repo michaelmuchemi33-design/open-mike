@@ -421,6 +421,7 @@ class SpeechService extends EventEmitter {
     this.segmentBytes = 0;
     this.segmentTimer = null;
     this.transcriptionInFlight = false;
+    this.transcriptionPromise = null;
     this.pendingFlush = false;
     this.pendingFinal = false;
     this.audioProgram = null;
@@ -692,6 +693,7 @@ class SpeechService extends EventEmitter {
     this.segmentBuffers = [];
     this.segmentBytes = 0;
     this.transcriptionInFlight = false;
+    this.transcriptionPromise = null;
     this.pendingFlush = false;
     this.pendingFinal = false;
     this.manualStopRequested = false;
@@ -948,7 +950,9 @@ class SpeechService extends EventEmitter {
     this.vadPreRoll = [];
     this.vadPreRollMs = 0;
     this._flushWhisperSegment({ final: false }).catch((error) => {
-      logger.error('Whisper segment transcription failed', { error: error.message });
+      const label = this.provider === 'openrouter' ? 'OpenRouter speech transcription' : 'Local Whisper transcription';
+      logger.error(`${label} failed`, { error: error.message });
+      this.emit('error', `${label} failed: ${error.message}`);
     });
   }
 
@@ -990,7 +994,9 @@ class SpeechService extends EventEmitter {
     if (this._usesBufferedPcmTranscription()) {
       this.isProcessingAudio = true;
       this.emit('recording-stopped');
-      this.emit('status', 'Processing local speech…');
+      this.emit('status', this.provider === 'openrouter'
+        ? 'Sending audio securely to OpenRouter for transcription…'
+        : 'Processing local speech…');
       this._finalizeWhisperStop({ captureAlreadyStopped: true });
       return;
     }
@@ -1016,8 +1022,9 @@ class SpeechService extends EventEmitter {
     try {
       await this._flushWhisperSegment({ final: true });
     } catch (error) {
-      logger.error('Final Whisper transcription failed', { error: error.message });
-      this.emit('error', `Whisper transcription failed: ${error.message}`);
+      const label = this.provider === 'openrouter' ? 'OpenRouter speech transcription' : 'Local Whisper transcription';
+      logger.error(`${label} failed`, { error: error.message });
+      this.emit('error', `${label} failed: ${error.message}`);
     } finally {
       this._cleanup();
       this.isProcessingAudio = false;
@@ -1084,6 +1091,7 @@ class SpeechService extends EventEmitter {
     this.segmentBuffers = [];
     this.segmentBytes = 0;
     this.transcriptionInFlight = false;
+    this.transcriptionPromise = null;
     this.pendingFlush = false;
     this.pendingFinal = false;
     this._resetVadState();
@@ -1860,45 +1868,49 @@ class SpeechService extends EventEmitter {
 
   async _flushWhisperSegment({ final }) {
     if (this.transcriptionInFlight) {
-      // A flush was requested while a transcription is still running. Record
-      // that we owe a follow-up flush for ANY request (not just a final one),
-      // otherwise an utterance that ended mid-transcription stays stranded in
-      // the buffer until the next utterance ends or the session stops. Track
-      // final-ness separately so a queued stop still finalises correctly.
+      // A caller stopping the microphone must await the active request and
+      // any buffered follow-up audio. Returning immediately used to let
+      // cleanup discard the last words while the request was still running.
       this.pendingFlush = true;
-      if (final) {
-        this.pendingFinal = true;
-      }
+      if (final) this.pendingFinal = true;
+      if (this.transcriptionPromise) await this.transcriptionPromise;
       return;
     }
 
-    if (!this.segmentBytes) {
-      return;
-    }
+    if (!this.segmentBytes) return;
 
     const audioBuffer = Buffer.concat(this.segmentBuffers, this.segmentBytes);
     this.segmentBuffers = [];
     this.segmentBytes = 0;
-
     this.transcriptionInFlight = true;
 
-    try {
-      const transcript = await this._transcribeBufferedAudio(audioBuffer);
-      const clean = transcript ? transcript.trim() : '';
-      if (clean && !this._isHallucinatedTranscript(clean)) {
-        this.emit('transcription', clean);
-      } else if (clean) {
-        logger.debug('Dropped likely Whisper silence hallucination', { transcript: clean });
+    const request = (async () => {
+      try {
+        const transcript = await this._transcribeBufferedAudio(audioBuffer);
+        const clean = transcript ? transcript.trim() : '';
+        if (clean && !this._isHallucinatedTranscript(clean)) {
+          this.emit('transcription', clean);
+        } else if (clean) {
+          logger.debug('Dropped likely Whisper silence hallucination', { transcript: clean });
+        }
+      } finally {
+        this.transcriptionInFlight = false;
+        if (this.pendingFlush) {
+          this.pendingFlush = false;
+          const runFinal = this.pendingFinal;
+          this.pendingFinal = false;
+          if (this.segmentBytes) {
+            await this._flushWhisperSegment({ final: runFinal });
+          }
+        }
       }
-    } finally {
-      this.transcriptionInFlight = false;
+    })();
 
-      if (this.pendingFlush) {
-        this.pendingFlush = false;
-        const runFinal = this.pendingFinal;
-        this.pendingFinal = false;
-        await this._flushWhisperSegment({ final: runFinal });
-      }
+    this.transcriptionPromise = request;
+    try {
+      await request;
+    } finally {
+      if (this.transcriptionPromise === request) this.transcriptionPromise = null;
     }
   }
 
