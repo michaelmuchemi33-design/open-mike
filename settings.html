@@ -462,6 +462,27 @@
             
             <div class="settings-section">
                 <div class="settings-section-title">
+                    <i class="fas fa-file-lines"></i>
+                    CV Practice Profile
+                </div>
+                <div class="settings-section-content">
+                    <div class="settings-item">
+                        <div>
+                            <div class="settings-item-label">Your CV</div>
+                            <div class="settings-item-description">Save a CV locally so practice explanations can use your real skills and projects. Supported here: Word DOCX, TXT, Markdown, and RTF.</div>
+                        </div>
+                        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                            <button type="button" class="btn primary" id="uploadCVButton">Upload CV</button>
+                            <button type="button" class="btn" id="clearCVButton">Remove</button>
+                        </div>
+                    </div>
+                    <div id="cvProfileStatus" class="settings-note" aria-live="polite">No CV added yet.</div>
+                    <div class="settings-note">The file is stored on this computer. Its extracted text is sent to your selected AI provider along with a request when relevant. Do not include information you do not want processed by that provider. PDF import is not available in this build; save a PDF as DOCX or TXT first.</div>
+                </div>
+            </div>
+
+            <div class="settings-section">
+                <div class="settings-section-title">
                     <i class="fas fa-window-maximize"></i>
                     Window Settings
                 </div>
