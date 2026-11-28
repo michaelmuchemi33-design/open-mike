@@ -9,6 +9,7 @@ class LLMService {
     this.isInitialized = false;
     this.requestCount = 0;
     this.errorCount = 0;
+    this.cvProfile = '';
     
     this.initializeClient();
   }
@@ -27,6 +28,12 @@ class LLMService {
     this.client = { provider: 'openrouter', baseURL: 'https://openrouter.ai/api/v1' };
     this.isInitialized = true;
     logger.info('OpenRouter client configured', { model: this.model });
+  }
+
+  setCVProfile(text) {
+    this.cvProfile = String(text || '').trim().slice(0, 12000);
+    logger.info('CV practice context updated', { characters: this.cvProfile.length });
+    return this.cvProfile.length;
   }
 
   getGenerationConfig(overrides = {}) {
@@ -730,9 +737,16 @@ Remember: Be intelligent about filtering - only provide detailed responses when 
     if (!apiKey) throw new Error('Missing OPENROUTER_API_KEY. Add your key in Settings.');
 
     const generation = modelRequest?.generationConfig || {};
+    const messages = this.toOpenRouterMessages(modelRequest);
+    if (this.cvProfile) {
+      messages.unshift({
+        role: 'system',
+        content: 'The following is the user-provided CV profile for interview PRACTICE ONLY. Use it only when relevant. Never invent or exaggerate skills, employers, dates, projects, metrics, or achievements. Distinguish known CV facts from examples the user must personalise. If a fact is missing, say so.\\n\\nCV PROFILE:\\n' + this.cvProfile
+      });
+    }
     const payload = {
       model: this.model || process.env.OPENROUTER_MODEL || 'openrouter/free',
-      messages: this.toOpenRouterMessages(modelRequest),
+      messages,
       stream,
       provider: { sort: 'latency' }
     };
