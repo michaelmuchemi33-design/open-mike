@@ -744,12 +744,15 @@ Remember: Be intelligent about filtering - only provide detailed responses when 
         content: 'The following is the user-provided CV profile for interview PRACTICE ONLY. Use it only when relevant. Never invent or exaggerate skills, employers, dates, projects, metrics, or achievements. Distinguish known CV facts from examples the user must personalise. If a fact is missing, say so.\\n\\nCV PROFILE:\\n' + this.cvProfile
       });
     }
+    const selectedModel = this.model || process.env.OPENROUTER_MODEL || 'openrouter/free';
     const payload = {
-      model: this.model || process.env.OPENROUTER_MODEL || 'openrouter/free',
+      model: selectedModel,
       messages,
-      stream,
-      provider: { sort: 'latency' }
+      stream
     };
+    // openrouter/free performs its own free-model selection and does not need
+    // a separate provider-routing hint. Specific models may use latency sort.
+    if (selectedModel !== 'openrouter/free') payload.provider = { sort: 'latency' };
     if (Number.isFinite(generation.temperature)) payload.temperature = generation.temperature;
     if (Number.isFinite(generation.topP)) payload.top_p = generation.topP;
     if (Number.isFinite(generation.maxOutputTokens)) payload.max_tokens = generation.maxOutputTokens;
