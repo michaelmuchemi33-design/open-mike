@@ -694,6 +694,9 @@ class MainWindowUI {
                 sampleRate: 16000
             });
             this._audioContext = audioContext;
+            if (audioContext.state === 'suspended') {
+                await audioContext.resume();
+            }
 
             const source = audioContext.createMediaStreamSource(stream);
             const bufferSize = 4096;
@@ -718,11 +721,17 @@ class MainWindowUI {
 
             logger.info('Renderer audio capture started', { component: 'MainWindowUI' });
         } catch (error) {
+            const message = error && error.name === 'NotAllowedError'
+                ? 'Microphone permission was denied. Allow Open Mike in Windows Settings → Privacy & security → Microphone.'
+                : `Microphone capture could not start: ${error?.message || 'unknown error'}`;
             logger.error('Failed to start renderer audio capture', {
                 component: 'MainWindowUI',
-                error: error.message
+                error: message
             });
-            // Notify main process so it can stop the recording state
+            if (window.electronAPI?.reportSpeechCaptureError) {
+                window.electronAPI.reportSpeechCaptureError(message);
+            }
+            // Stop the recording state after reporting the actual capture error.
             try {
                 await window.electronAPI.stopSpeechRecognition();
             } catch (_) { /* ignore */ }
