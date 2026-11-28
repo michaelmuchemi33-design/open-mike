@@ -1,0 +1,90 @@
+name: Open Mike 1.9.0 Windows Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  windows-release:
+    if: contains(github.event.head_commit.message, '[publish-v1.9.0]')
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Run source smoke checks
+        run: npm run test:smoke
+
+      - name: Build Windows x64 installer
+        shell: pwsh
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npm run build:win -- --x64 --publish never
+
+      - name: Verify installer and calculate SHA-256
+        shell: pwsh
+        run: |
+          $installerPath = "dist/Open-Mike-Setup-1.9.0.exe"
+          if (!(Test-Path $installerPath)) {
+            Get-ChildItem -Path dist -Recurse | Format-Table FullName, Length
+            throw "Expected installer was not produced: $installerPath"
+          }
+          $hash = (Get-FileHash -Path $installerPath -Algorithm SHA256).Hash.ToLower()
+          "$hash  Open-Mike-Setup-1.9.0.exe" | Out-File -FilePath "dist/SHA256SUMS.txt" -Encoding ascii
+          Write-Host "Installer SHA-256: $hash"
+
+      - name: Upload verified installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: open-mike-1.9.0-windows-x64
+          path: |
+            dist/Open-Mike-Setup-1.9.0.exe
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.9.0
+          target_commitish: ${{ github.sha }}
+          name: Open Mike 1.9.0 — Windows speech and CV fixes
+          draft: false
+          prerelease: false
+          make_latest: true
+          fail_on_unmatched_files: true
+          files: |
+            dist/Open-Mike-Setup-1.9.0.exe
+            dist/SHA256SUMS.txt
+          body: |
+            ## Open Mike 1.9.0 — Windows x64
+
+            This release focuses on making the Windows speech-to-text and OpenRouter request path more reliable.
+
+            - Uses OpenRouter Whisper Large V3 Turbo for cloud speech transcription with the OpenRouter key already configured in the app.
+            - Defaults upgraded installations from the old Python Whisper path to OpenRouter speech when an OpenRouter key is present. Local Whisper remains selectable in Settings.
+            - Waits for active transcription and drains queued audio before clearing a stopped recording.
+            - Displays microphone permission and transcription failures instead of silently leaving the app waiting.
+            - Fixes two non-streaming OpenRouter response errors.
+            - Adds an OpenRouter chat model field; `openrouter/free` is the default free-model router.
+            - Adds local CV profile import for DOCX, TXT, Markdown, and RTF. PDF files must first be exported to DOCX or TXT.
+            - Adds CV context to AI practice requests and improves readable answer emphasis in the response overlay.
+
+            **Setup:** Open Mike needs an active OpenRouter API key and an internet connection for OpenRouter chat and transcription. Microphone audio and the extracted text from an uploaded CV are sent to OpenRouter when used. OpenRouter free model availability and rate limits apply.
+
+            **Privacy and use:** Open Mike operates as a normal, visible desktop app. This build does not include hidden or undetectable interview assistance.
+
+            **Verification:** The release is published only after the Windows x64 installer builds and the repository smoke checks pass. This does not replace a microphone test on every user's PC.
