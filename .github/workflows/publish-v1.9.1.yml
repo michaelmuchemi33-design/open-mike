@@ -1,0 +1,91 @@
+name: Open Mike 1.9.1 Windows Overlay Hotfix
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  windows-release:
+    if: contains(github.event.head_commit.message, '[publish-v1.9.1]')
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Run source smoke checks
+        run: npm run test:smoke
+
+      - name: Build Windows x64 installer
+        shell: pwsh
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npm run build:win -- --x64 --publish never
+
+      - name: Verify installer and calculate SHA-256
+        shell: pwsh
+        run: |
+          $installerPath = "dist/Open-Mike-Setup-1.9.1.exe"
+          if (!(Test-Path $installerPath)) {
+            Get-ChildItem -Path dist -Recurse | Format-Table FullName, Length
+            throw "Expected installer was not produced: $installerPath"
+          }
+          $hash = (Get-FileHash -Path $installerPath -Algorithm SHA256).Hash.ToLower()
+          "$hash  Open-Mike-Setup-1.9.1.exe" | Out-File -FilePath "dist/SHA256SUMS.txt" -Encoding ascii
+          Write-Host "Installer SHA-256: $hash"
+
+      - name: Upload verified installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: open-mike-1.9.1-windows-x64
+          path: |
+            dist/Open-Mike-Setup-1.9.1.exe
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.9.1
+          target_commitish: ${{ github.sha }}
+          name: Open Mike 1.9.1 — Floating overlay hotfix
+          draft: false
+          prerelease: false
+          make_latest: true
+          fail_on_unmatched_files: true
+          files: |
+            dist/Open-Mike-Setup-1.9.1.exe
+            dist/SHA256SUMS.txt
+          body: |
+            ## Open Mike 1.9.1 — Windows x64 overlay hotfix
+
+            This is a focused hotfix for the desktop overlay behaviour.
+
+            - Pins the toolbar and answer card above normal and maximised browser windows.
+            - Uses a visible, ordinary desktop window that remains capturable in screen sharing and visible in the taskbar.
+            - Shows the overlay without stealing keyboard focus from the browser.
+            - Keeps the large Chat window closed when recording starts; Chat opens only when explicitly selected.
+            - Defaults voice answers to the floating overlay.
+            - Adds a real OpenRouter connection test to Settings, showing the selected model and latency or the specific error.
+            - Displays microphone capture and speech-recognition errors in the overlay.
+            - Lets OpenRouter's `openrouter/free` router select compatible free models without adding a separate provider sort override.
+            - Preserves the Windows speech, CV profile and short-answer improvements from 1.9.0.
+
+            **Important:** The overlay is intentionally visible to screen capture and screen sharing. It does not hide itself from browsers, meeting software, or screen-sharing tools. Windows exclusive-fullscreen applications may still cover ordinary desktop overlays.
+
+            **Setup:** Use the OpenRouter API key in Settings and press **Test OpenRouter**. Free chat models are rate-limited and can be busy; speech-to-text through Whisper Turbo is billed separately by audio duration.
+
+            **Verification:** This release is published only after the Windows x64 installer builds and source smoke checks pass. This automated build does not prove microphone permissions on every user's PC.
