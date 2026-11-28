@@ -12,7 +12,7 @@ class ConfigManager {
     this.config = {
       app: {
         name: 'Open Mike',
-        version: '1.1.0',
+        version: '1.8.8',
         processTitle: 'Open Mike',
         dataDir: this.appDataDir,
         isDevelopment: this.env === 'development',

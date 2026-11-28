@@ -185,8 +185,9 @@ jobs:
           | Platform | File | Notes |
           |---|---|---|
           | **Windows** | `Open-Mike-Setup-*.exe` | NSIS installer — installs app + adds to Start Menu |
-          | **Linux** | `*.deb` | Debian/Ubuntu — auto-pulls system deps (Python, ffmpeg, GTK) |
-          | **Linux** | `*.AppImage` | Universal — no install, just `chmod +x` and run |
+          | **macOS** | `Open-Mike-*.dmg` / `.zip` | Unsigned build; macOS may require approval in Privacy & Security |
+          | **Linux** | `*.deb` | Debian/Ubuntu package |
+          | **Linux** | `*.AppImage` | Portable app image — `chmod +x` and run |
 
           > **macOS:** `.dmg` and `.zip` builds are unsigned and not notarized. macOS may require approval in Privacy & Security after opening. See the [README](https://github.com/${{ github.repository }}#quick-start) for details.
 
@@ -237,7 +238,7 @@ jobs:
           # The order below is the order files appear in the release page.
           find artifacts -type f -name 'Open-Mike-Setup-*.exe' \
             -exec cp -v {} release/ \;
-          find artifacts -type f -name 'open-mike_*_amd64.deb' \
+          find artifacts -type f -name '*.deb' \
             -exec cp -v {} release/ \;
           find artifacts -type f -name '*.AppImage' \
             -exec cp -v {} release/ \;
