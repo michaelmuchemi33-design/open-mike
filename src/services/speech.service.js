@@ -448,12 +448,23 @@ class SpeechService extends EventEmitter {
       return;
     }
 
+    if (provider === 'openrouter') {
+      const apiKey = process.env.OPENROUTER_API_KEY || config.getApiKey('OPENROUTER');
+      if (!apiKey) {
+        this.emit('status', 'OpenRouter API key missing. Add it in Settings.');
+        return;
+      }
+      this.available = true;
+      this.emit('status', 'OpenRouter Whisper Turbo ready');
+      return;
+    }
+
     if (provider === 'whisper') {
       this._initializeWhisperClient();
       return;
     }
 
-    const reason = 'Speech recognition disabled. Configure Azure or local Whisper.';
+    const reason = 'Speech recognition disabled. Configure OpenRouter, Azure, or local Whisper.';
     logger.warn(reason);
     this.emit('status', reason);
   }
@@ -566,7 +577,7 @@ class SpeechService extends EventEmitter {
         return;
       }
 
-      if (this.provider === 'whisper') {
+      if (this._usesBufferedPcmTranscription()) {
         this._startWhisperRecording();
         return;
       }
@@ -686,9 +697,11 @@ class SpeechService extends EventEmitter {
     this.manualStopRequested = false;
     this._resetVadState();
     this.emit('recording-started');
-    this.emit('status', 'Local Whisper recording started');
+    this.emit('status', this.provider === 'openrouter'
+      ? 'OpenRouter speech recording started'
+      : 'Local Whisper recording started');
 
-    if (this.whisperWorker.isConfigured()) {
+    if (this.provider === 'whisper' && this.whisperWorker.isConfigured()) {
       this.whisperWorker.warmup({
         model: this._getWhisperModel(),
         modelDir: this._getWhisperModelDir(),
@@ -759,7 +772,7 @@ class SpeechService extends EventEmitter {
       clearInterval(this.segmentTimer);
     }
     this.segmentTimer = setInterval(() => {
-      if (!this.isRecording || this.provider !== 'whisper') {
+      if (!this.isRecording || !this._usesBufferedPcmTranscription()) {
         return;
       }
 
@@ -788,7 +801,7 @@ class SpeechService extends EventEmitter {
    * the current Whisper segment buffer.
    */
   handleAudioChunkFromRenderer(chunk) {
-    if (!this.isRecording || this.provider !== 'whisper' || !this.useRendererCapture) {
+    if (!this.isRecording || !this._usesBufferedPcmTranscription() || !this.useRendererCapture) {
       return;
     }
     if (!chunk || !chunk.length) {
@@ -974,7 +987,7 @@ class SpeechService extends EventEmitter {
       return;
     }
 
-    if (this.provider === 'whisper') {
+    if (this._usesBufferedPcmTranscription()) {
       this.isProcessingAudio = true;
       this.emit('recording-stopped');
       this.emit('status', 'Processing local speech…');
@@ -1111,6 +1124,11 @@ class SpeechService extends EventEmitter {
       return this._transcribeWhisperFile(audioFilePath);
     }
 
+    if (this.provider === 'openrouter') {
+      const fileBuffer = fs.readFileSync(audioFilePath);
+      return this._transcribeOpenRouterWav(fileBuffer, path.basename(audioFilePath));
+    }
+
     throw new Error('Speech service not initialized');
   }
 
@@ -1128,6 +1146,28 @@ class SpeechService extends EventEmitter {
         return { success: true, message: 'Azure connection test successful' };
       } catch (error) {
         return { success: false, message: error.message };
+      }
+    }
+
+    if (this.provider === 'openrouter') {
+      const apiKey = process.env.OPENROUTER_API_KEY || config.getApiKey('OPENROUTER');
+      if (!apiKey) return { success: false, message: 'OpenRouter API key is missing. Add it in Settings.' };
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 10000);
+      try {
+        const response = await fetch('https://openrouter.ai/api/v1/models?output_modalities=transcription', {
+          headers: { Authorization: `Bearer ${apiKey}` },
+          signal: controller.signal
+        });
+        if (!response.ok) {
+          const detail = await response.text().catch(() => '');
+          return { success: false, message: `OpenRouter speech endpoint check failed (HTTP ${response.status}): ${detail.slice(0, 300)}` };
+        }
+        return { success: true, message: 'OpenRouter speech endpoint is reachable. Whisper Large V3 Turbo is selected.' };
+      } catch (error) {
+        return { success: false, message: error.name === 'AbortError' ? 'OpenRouter speech test timed out.' : error.message };
+      } finally {
+        clearTimeout(timeout);
       }
     }
 
@@ -1162,7 +1202,7 @@ class SpeechService extends EventEmitter {
       provider: this.provider,
       isRecording: this.isRecording,
       isProcessingAudio: this.isProcessingAudio,
-      isInitialized: this.provider === 'azure' ? !!this.speechConfig : !!this.whisperCommand,
+      isInitialized: this.provider === 'azure' ? !!this.speechConfig : this.provider === 'openrouter' ? !!this.available : !!this.whisperCommand,
       sessionDuration: this.sessionStartTime ? Date.now() - this.sessionStartTime : 0,
       retryCount: this.retryCount,
       effectiveSettings: {
@@ -1190,6 +1230,10 @@ class SpeechService extends EventEmitter {
       return !!this.speechConfig && !!this.available;
     }
 
+    if (this.provider === 'openrouter') {
+      return !!(process.env.OPENROUTER_API_KEY || config.getApiKey('OPENROUTER')) && !!this.available;
+    }
+
     if (this.provider === 'whisper') {
       return !!this.whisperCommand && !!this.available;
     }
@@ -1198,7 +1242,11 @@ class SpeechService extends EventEmitter {
   }
 
   isManualCaptureMode() {
-    return this.provider === 'whisper' && this._getWhisperCaptureMode() === 'manual';
+    return this._usesBufferedPcmTranscription() && this._getWhisperCaptureMode() === 'manual';
+  }
+
+  _usesBufferedPcmTranscription() {
+    return this.provider === 'whisper' || this.provider === 'openrouter';
   }
 
   shutdown() {
@@ -1229,7 +1277,7 @@ class SpeechService extends EventEmitter {
   _getConfiguredProvider() {
     const provider = String(this._getSetting('speechProvider') || process.env.SPEECH_PROVIDER || '').trim().toLowerCase();
 
-    if (provider === 'azure' || provider === 'whisper') {
+    if (provider === 'azure' || provider === 'whisper' || provider === 'openrouter') {
       return provider;
     }
 
@@ -1238,6 +1286,10 @@ class SpeechService extends EventEmitter {
 
     if (hasAzure) {
       return 'azure';
+    }
+
+    if (process.env.OPENROUTER_API_KEY || config.getApiKey('OPENROUTER')) {
+      return 'openrouter';
     }
 
     return 'whisper';
@@ -1801,7 +1853,7 @@ class SpeechService extends EventEmitter {
       return;
     }
 
-    if (this.provider === 'whisper') {
+    if (this._usesBufferedPcmTranscription()) {
       this._ingestWhisperAudio(Buffer.from(chunk));
     }
   }
@@ -1831,7 +1883,7 @@ class SpeechService extends EventEmitter {
     this.transcriptionInFlight = true;
 
     try {
-      const transcript = await this._transcribeWhisperBuffer(audioBuffer);
+      const transcript = await this._transcribeBufferedAudio(audioBuffer);
       const clean = transcript ? transcript.trim() : '';
       if (clean && !this._isHallucinatedTranscript(clean)) {
         this.emit('transcription', clean);
@@ -1889,6 +1941,70 @@ class SpeechService extends EventEmitter {
       return await this._transcribeWhisperFile(audioFilePath);
     } finally {
       this._removeTempDir(tempDir);
+    }
+  }
+
+  async _transcribeBufferedAudio(audioBuffer) {
+    if (this.provider === 'openrouter') {
+      return this._transcribeOpenRouterWav(this._createWavBuffer(audioBuffer), 'open-mike-audio.wav');
+    }
+    return this._transcribeWhisperBuffer(audioBuffer);
+  }
+
+  async _transcribeOpenRouterWav(wavBuffer, filename = 'open-mike-audio.wav') {
+    const apiKey = process.env.OPENROUTER_API_KEY || config.getApiKey('OPENROUTER');
+    if (!apiKey) {
+      throw new Error('OpenRouter API key is missing. Add it in Settings.');
+    }
+    if (!wavBuffer || !wavBuffer.length) {
+      throw new Error('No microphone audio was captured. Check Windows microphone permission and input device.');
+    }
+
+    const form = new FormData();
+    form.append('file', new Blob([wavBuffer], { type: 'audio/wav' }), filename);
+    form.append('model', 'openai/whisper-large-v3-turbo');
+    form.append('response_format', 'json');
+
+    const controller = new AbortController();
+    const timeoutMs = 45000;
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const startedAt = Date.now();
+    try {
+      const response = await fetch('https://openrouter.ai/api/v1/audio/transcriptions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'HTTP-Referer': 'https://github.com/michaelmuchemi33-design/open-mike',
+          'X-Title': 'Open Mike'
+        },
+        body: form,
+        signal: controller.signal
+      });
+
+      if (!response.ok) {
+        const detail = await response.text().catch(() => '');
+        throw new Error(`OpenRouter transcription failed (HTTP ${response.status}): ${detail.slice(0, 700)}`);
+      }
+
+      const payload = await response.json();
+      const transcript = typeof payload?.text === 'string' ? payload.text.trim() : '';
+      if (!transcript) {
+        throw new Error('OpenRouter received the audio but returned an empty transcript. Check the microphone level and try again.');
+      }
+
+      logger.info('OpenRouter speech transcription completed', {
+        processingTimeMs: Date.now() - startedAt,
+        model: 'openai/whisper-large-v3-turbo',
+        audioBytes: wavBuffer.length
+      });
+      return transcript;
+    } catch (error) {
+      if (error?.name === 'AbortError') {
+        throw new Error('OpenRouter transcription timed out after 45 seconds. Check the connection or try a shorter recording.');
+      }
+      throw error;
+    } finally {
+      clearTimeout(timer);
     }
   }
 
