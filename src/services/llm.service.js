@@ -225,7 +225,7 @@ class LLMService {
 
       const modelRequest = this.buildModelRequest(text, activeSkill, sessionMemory, programmingLanguage);
 
-      response = await this.executeRequest(modelRequest);
+      const response = await this.executeRequest(modelRequest);
 
       // Enforce language in code fences if programmingLanguage specified
       const finalResponse = programmingLanguage
@@ -331,7 +331,7 @@ class LLMService {
 
       const modelRequest = this.buildIntelligentTranscriptionRequest(text, activeSkill, sessionMemory, programmingLanguage);
 
-      response = await this.executeRequest(modelRequest);
+      const response = await this.executeRequest(modelRequest);
 
       // Enforce language in code fences if programmingLanguage specified
       const finalResponse = programmingLanguage
@@ -669,6 +669,10 @@ You are a practice coach helping the user learn and rehearse ${activeSkill.toUpp
 - Problem-solving requests related to ${activeSkill}
 
 ## Response Format:
+- Start with the direct answer in the first sentence. Never make the user wait through a preamble.
+- Prefer 3–6 short bullets or a compact answer outline; use plain, natural language.
+- Highlight the main point with **bold** and use a short "Example" only when helpful.
+- Keep the first useful part of the answer short enough to appear quickly while streaming.
 - Keep responses concise and easy to rehearse
 - Use brief structure where useful
 - Be encouraging and accurate
