@@ -35,7 +35,7 @@ class LLMService {
       temperature: 0.7,
       topK: 40,
       topP: 0.95,
-      maxOutputTokens: 4096,
+      maxOutputTokens: 1200,
       thinkingConfig: { thinkingBudget: 0 }
     };
 
@@ -90,29 +90,7 @@ class LLMService {
 
       // Execute with retries/timeout - try alternative method first for network reliability
       let responseText;
-      const preferAlternative = !!config.get('llm.openrouter.enableFallbackMethod');
-      try {
-        if (preferAlternative) {
-          logger.debug('Attempting alternative HTTPS method first for reliability');
-          responseText = await this.executeAlternativeRequest(request);
-        } else {
-          responseText = await this.executeRequest(request);
-        }
-      } catch (error) {
-        const secondaryLabel = preferAlternative ? 'primary SDK method' : 'alternative HTTPS method';
-        logger.warn(`${preferAlternative ? 'Alternative' : 'Primary'} method failed, trying ${secondaryLabel}`, { error: error.message });
-        const secondaryFn = preferAlternative ? this.executeRequest.bind(this) : this.executeAlternativeRequest.bind(this);
-
-        try {
-          responseText = await secondaryFn(request);
-        } catch (secondaryError) {
-          logger.error('Both OpenRouter request methods failed', {
-            firstError: error.message,
-            secondError: secondaryError.message
-          });
-          throw secondaryError;
-        }
-      }
+      responseText = await this.executeRequest(request);
 
       // Enforce language in code fences if provided
       const finalResponse = programmingLanguage
@@ -218,11 +196,8 @@ class LLMService {
         }
       };
     } catch (error) {
-      logger.warn('Streaming image analysis failed, falling back to non-streaming', {
-        error: error.message,
-        requestId: this.requestCount
-      });
-      return this.processImageWithSkill(imageBuffer, mimeType, activeSkill, sessionMemory, programmingLanguage);
+      logger.error('OpenRouter streaming request failed', { error: error.message, requestId: this.requestCount });
+      throw error;
     }
   }
 
@@ -250,34 +225,8 @@ class LLMService {
 
       const modelRequest = this.buildModelRequest(text, activeSkill, sessionMemory, programmingLanguage);
 
-      const preferAlternative = !!config.get('llm.openrouter.enableFallbackMethod');
-      let response;
-      try {
-        if (preferAlternative) {
-          logger.debug('Attempting alternative HTTPS method first for text processing');
-          response = await this.executeAlternativeRequest(modelRequest);
-        } else {
-          response = await this.executeRequest(modelRequest);
-        }
-      } catch (error) {
-        const secondaryLabel = preferAlternative ? 'primary SDK method' : 'alternative HTTPS method';
-        logger.warn(`${preferAlternative ? 'Alternative' : 'Primary'} method failed, trying ${secondaryLabel}`, {
-          error: error.message,
-          requestId: this.requestCount
-        });
-        const secondaryFn = preferAlternative ? this.executeRequest.bind(this) : this.executeAlternativeRequest.bind(this);
-        try {
-          response = await secondaryFn(modelRequest);
-        } catch (secondaryError) {
-          logger.error('Both OpenRouter request methods failed for text processing', {
-            firstError: error.message,
-            secondError: secondaryError.message,
-            requestId: this.requestCount
-          });
-          throw secondaryError;
-        }
-      }
-      
+      response = await this.executeRequest(modelRequest);
+
       // Enforce language in code fences if programmingLanguage specified
       const finalResponse = programmingLanguage
         ? this.enforceProgrammingLanguage(response, programmingLanguage)
@@ -358,11 +307,8 @@ class LLMService {
         }
       };
     } catch (error) {
-      logger.warn('Streaming text failed, falling back to non-streaming', {
-        error: error.message,
-        requestId: this.requestCount
-      });
-      return this.processTextWithSkill(text, activeSkill, sessionMemory, programmingLanguage);
+      logger.error('OpenRouter streaming request failed', { error: error.message, requestId: this.requestCount });
+      throw error;
     }
   }
 
@@ -385,34 +331,8 @@ class LLMService {
 
       const modelRequest = this.buildIntelligentTranscriptionRequest(text, activeSkill, sessionMemory, programmingLanguage);
 
-      const preferAlternative = !!config.get('llm.openrouter.enableFallbackMethod');
-      let response;
-      try {
-        if (preferAlternative) {
-          logger.debug('Attempting alternative HTTPS method first for transcription processing');
-          response = await this.executeAlternativeRequest(modelRequest);
-        } else {
-          response = await this.executeRequest(modelRequest);
-        }
-      } catch (error) {
-        const secondaryLabel = preferAlternative ? 'primary SDK method' : 'alternative HTTPS method';
-        logger.warn(`${preferAlternative ? 'Alternative' : 'Primary'} method failed, trying ${secondaryLabel}`, {
-          error: error.message,
-          requestId: this.requestCount
-        });
-        const secondaryFn = preferAlternative ? this.executeRequest.bind(this) : this.executeAlternativeRequest.bind(this);
-        try {
-          response = await secondaryFn(modelRequest);
-        } catch (secondaryError) {
-          logger.error('Both OpenRouter request methods failed for transcription processing', {
-            firstError: error.message,
-            secondError: secondaryError.message,
-            requestId: this.requestCount
-          });
-          throw secondaryError;
-        }
-      }
-      
+      response = await this.executeRequest(modelRequest);
+
       // Enforce language in code fences if programmingLanguage specified
       const finalResponse = programmingLanguage
         ? this.enforceProgrammingLanguage(response, programmingLanguage)
@@ -661,7 +581,7 @@ class LLMService {
                typeof event.content === 'string' && 
                event.content.trim().length > 0;
       })
-      .slice(-8) // Keep last 8 exchanges for context
+      .slice(-4) // Keep only the latest 4 events to reduce prompt latency
       .map(event => {
         const content = event.content.trim();
         if (!content) {
@@ -710,9 +630,7 @@ class LLMService {
   getIntelligentTranscriptionPrompt(activeSkill, programmingLanguage) {
     let prompt = `# Intelligent Transcription Response System
 
-Assume you are asked a question in ${activeSkill.toUpperCase()} mode. Your job is to intelligently respond to question/message with appropriate brevity.
-Assume you are in an interview and you need to perform best in ${activeSkill.toUpperCase()} mode.
-Always respond to the point, do not repeat the question or unnecessary information which is not related to ${activeSkill}.`;
+You are a practice coach helping the user learn and rehearse ${activeSkill.toUpperCase()} concepts. Give concise, spoken-friendly explanations and answer outlines. Do not impersonate the user or invent personal experience, qualifications, projects, or achievements. For behavioral questions, explain a structure such as STAR and mark sample details as placeholders the user must replace with truthful experience.`;
 
     // Add programming language context if provided
     if (programmingLanguage) {
@@ -733,10 +651,10 @@ Always respond to the point, do not repeat the question or unnecessary informati
 - Or similar brief acknowledgments like: "I'm here, what's your ${activeSkill} question?"
 
 ### If the transcription IS relevant to ${activeSkill} or is a follow-up question:
-- Provide a comprehensive, detailed response
-- Use bullet points, examples, and explanations
-- Focus on actionable insights and complete answers
-- Do not truncate or shorten your response
+- Give a direct, concise explanation that is easy to say aloud
+- Include a short example only when it makes the concept clearer
+- For practice questions, give a suggested structure and explain the reasoning
+- Avoid long preambles and repeated wording
 
 ### Examples of casual/irrelevant messages:
 - "Hello", "Hi there", "How are you?"
@@ -751,9 +669,9 @@ Always respond to the point, do not repeat the question or unnecessary informati
 - Problem-solving requests related to ${activeSkill}
 
 ## Response Format:
-- Keep responses detailed
-- Use bullet points for structured answers
-- Be encouraging and helpful
+- Keep responses concise and easy to rehearse
+- Use brief structure where useful
+- Be encouraging and accurate
 - Stay focused on ${activeSkill}
 
 If the user's input is a coding or DSA problem statement and contains no code, produce a complete, runnable solution in the selected programming language without asking for more details. Always include the final implementation in a properly tagged code block.
@@ -811,14 +729,15 @@ Remember: Be intelligent about filtering - only provide detailed responses when 
     const payload = {
       model: this.model || process.env.OPENROUTER_MODEL || 'openrouter/free',
       messages: this.toOpenRouterMessages(modelRequest),
-      stream
+      stream,
+      provider: { sort: 'latency' }
     };
     if (Number.isFinite(generation.temperature)) payload.temperature = generation.temperature;
     if (Number.isFinite(generation.topP)) payload.top_p = generation.topP;
     if (Number.isFinite(generation.maxOutputTokens)) payload.max_tokens = generation.maxOutputTokens;
 
     const controller = new AbortController();
-    const timeout = Number(config.get('llm.openrouter.timeout')) || 60000;
+    const timeout = Number(config.get('llm.openrouter.timeout')) || 30000;
     const timer = setTimeout(() => controller.abort(), timeout);
     try {
       const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
@@ -942,13 +861,8 @@ Remember: Be intelligent about filtering - only provide detailed responses when 
         }
       };
     } catch (error) {
-      logger.warn('Streaming transcription failed, falling back to non-streaming', {
-        error: error.message,
-        requestId: this.requestCount
-      });
-      // Non-streaming path returns the same shape; the caller renders it as a
-      // single final response.
-      return this.processTranscriptionWithIntelligentResponse(text, activeSkill, sessionMemory, programmingLanguage);
+      logger.error('OpenRouter streaming request failed', { error: error.message, requestId: this.requestCount });
+      throw error;
     }
   }
 
@@ -1244,10 +1158,6 @@ Remember: Be intelligent about filtering - only provide detailed responses when 
     return new Promise(resolve => setTimeout(resolve, ms));
   }
 
-  async executeAlternativeRequest(modelRequest) {
-    // Keep existing callers working while all requests use one OpenRouter path.
-    return this.executeRequest(modelRequest);
-  }
 
 
 }

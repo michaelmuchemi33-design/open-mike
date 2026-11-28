@@ -12,7 +12,7 @@ class ConfigManager {
     this.config = {
       app: {
         name: 'Open Mike',
-        version: '1.8.8',
+        version: '1.8.9',
         processTitle: 'Open Mike',
         dataDir: this.appDataDir,
         isDevelopment: this.env === 'development',
@@ -41,11 +41,11 @@ class ConfigManager {
       llm: {
         openrouter: {
           model: process.env.OPENROUTER_MODEL || 'openrouter/free',
-          timeout: 60000,
+          timeout: 30000,
           generation: {
             temperature: 0.7,
             topP: 0.9,
-            maxOutputTokens: 4096
+            maxOutputTokens: 1200
           }
         }
       },
@@ -59,7 +59,7 @@ class ConfigManager {
           outputFormat: 'detailed'
         },
         whisper: {
-          model: 'small',
+          model: 'base',
           language: 'auto',
           // segmentMs is the legacy fixed-window size and now acts as the
           // hard upper bound for a single utterance when VAD is enabled.
@@ -70,7 +70,7 @@ class ConfigManager {
           // with natural utterance boundaries.
           vadEnabled: true,
           // Trailing silence (ms) that ends an utterance and triggers a flush.
-          silenceHangoverMs: 700,
+          silenceHangoverMs: 450,
           // Minimum accumulated speech (ms) before a pause counts as an
           // utterance — guards against coughs/clicks producing empty flushes.
           minUtteranceMs: 350,

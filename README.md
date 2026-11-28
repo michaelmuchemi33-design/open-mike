@@ -1,17 +1,17 @@
 # Open Mike
 
-**A visible desktop AI companion powered by OpenRouter.**
+**A visible, screen-share-compatible desktop AI practice companion powered by OpenRouter.**
 
-Open Mike is a cross-platform Electron app for learning, understanding on-screen material, and getting help with your own desktop work. You can submit a screenshot or speak through the microphone; replies appear in the app's visible windows.
+Open Mike is a cross-platform Electron app for learning, mock interviews, coding practice, understanding on-screen material, and getting help with your own desktop work. You can submit a screenshot or speak through the microphone; replies appear in the app's visible windows.
 
-> Open Mike is intentionally visible. It does not hide its windows from screen sharing or recording, disguise its process, or evade monitoring. Follow the rules of any workplace, class, assessment, or interview you are participating in.
+> Open Mike is intentionally visible. It does not hide its windows from screen sharing or recording, disguise its process, or evade monitoring. Use it for preparation and practice. Do not use it to misrepresent unauthorised AI assistance in a live hiring assessment or interview.
 
 ## Features
 
 - OpenRouter Chat Completions API with streaming responses.
-- Default model route: `openrouter/free` (free models, subject to OpenRouter limits and availability).
-- Screenshot questions with image input routed to a vision-capable model when available.
-- Optional local Whisper or Azure Speech transcription.
+- Default model route: `openrouter/free` (free models, subject to OpenRouter limits and availability); requests prefer low first-token latency where supported.
+- Screenshot questions use a resized JPEG image to reduce upload time and are routed to a vision-capable model when available.
+- Optional local Whisper (`base` by default) or Azure Speech transcription.
 - Conversation context, coding-language preferences, and visible desktop windows.
 - Windows, macOS, and Linux packaging through GitHub Actions.
 

@@ -44,15 +44,22 @@ class CaptureService {
         }
       }
 
-      const buffer = finalImage.toPNG();
+      const originalSize = finalImage.getSize();
+      const maxWidth = Math.max(800, Number(process.env.CAPTURE_MAX_WIDTH) || 1600);
+      if (originalSize.width > maxWidth) {
+        finalImage = finalImage.resize({ width: maxWidth, quality: 'good' });
+      }
+      const buffer = finalImage.toJPEG(78);
       logger.logPerformance('Screenshot capture', startTime, {
         bytes: buffer.length,
-        dimensions: finalImage.getSize()
+        originalDimensions: originalSize,
+        dimensions: finalImage.getSize(),
+        encoding: 'jpeg'
       });
 
       return {
         imageBuffer: buffer,
-        mimeType: 'image/png',
+        mimeType: 'image/jpeg',
         metadata: {
           timestamp: new Date().toISOString(),
           source: metadata,

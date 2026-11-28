@@ -139,8 +139,8 @@ class FirstRunManager {
     }
     return [
       '# Open Mike configuration',
-      '# Add your Google OpenRouter API key below — the app picks it up immediately.',
-      '# Get a key from: https://aistudio.google.com/',
+      '# Add your OpenRouter API key below — the app picks it up immediately.',
+      '# Get a key from: https://openrouter.ai/keys',
       '',
       'OPENROUTER_API_KEY=your_openrouter_api_key_here',
       '',
@@ -153,14 +153,15 @@ class FirstRunManager {
       '# WHISPER_MODEL_DIR is optional. Leave it unset and the app stores model',
       '# weights in a stable app-data folder. Set an absolute path to override.',
       '# WHISPER_MODEL_DIR=',
-      'WHISPER_MODEL=small',
+      'WHISPER_MODEL=base',
       'WHISPER_LANGUAGE=auto',
       'WHISPER_DEVICE=auto',
       'WHISPER_PYTHON=',
       'WHISPER_CAPTURE_MODE=vad',
       'WHISPER_RESPONSE_TARGET=both',
       'WHISPER_MANUAL_MAX_MS=90000',
-      'WHISPER_GPU_IDLE_MS=60000',
+      'WHISPER_GPU_IDLE_MS=900000',
+      'CAPTURE_MAX_WIDTH=1600',
       'WHISPER_SEGMENT_MS=4000',
       ''
     ].join(os.EOL);

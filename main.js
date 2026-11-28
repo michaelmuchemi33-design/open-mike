@@ -124,7 +124,7 @@ class ApplicationController {
     this._utteranceBuffer = "";
     this._utteranceTimer = null;
     this._utteranceDispatchInFlight = false;
-    this._utteranceCoalesceMs = 800;
+    this._utteranceCoalesceMs = 350;
 
     // First-run onboarding: detects missing .env / API key and triggers
     // a settings-window prompt on first launch so users don't have to
@@ -211,9 +211,9 @@ class ApplicationController {
     }
     this.starting = true;
 
-    // Force stealth mode IMMEDIATELY when app is ready
-    app.setName("Terminal ");
-    process.title = "Terminal ";
+    // Keep the real application identity visible to the operating system.
+    app.setName("Open Mike");
+    process.title = "Open Mike";
 
     logger.info("Application starting", {
       version: config.get("app.version"),
@@ -248,8 +248,8 @@ class ApplicationController {
       await windowManager.initializeWindows({ showMainWindow: !isFirstRun });
       this.setupGlobalShortcuts();
 
-      // Initialize default stealth mode with terminal icon
-      this.updateAppIcon("terminal");
+      // Apply the genuine Open Mike app identity and icon.
+      this.updateAppIcon("open-mike");
 
       this.starting = false;
       this.isReady = true;
@@ -793,7 +793,7 @@ class ApplicationController {
       try {
         const installer = this.getWhisperInstaller();
         const sender = event.sender;
-        const result = await installer.downloadModel(modelName || 'small', {
+        const result = await installer.downloadModel(modelName || 'base', {
           onProgress: (line) => {
             try { sender.send("install-progress", line); } catch (_) { /* ignore */ }
           },
@@ -817,13 +817,6 @@ class ApplicationController {
       this.activeSkill = skill;
       windowManager.broadcastToAllWindows("skill-changed", { skill });
       return { success: true };
-    });
-
-    ipcMain.handle("restart-app-for-stealth", () => {
-      // Force restart the app to ensure stealth name changes take effect
-      const { app } = require("electron");
-      app.relaunch();
-      app.exit();
     });
 
     ipcMain.handle("close-window", (event) => {
@@ -1556,15 +1549,15 @@ class ApplicationController {
     return {
       codingLanguage: this.codingLanguage || "cpp",
       activeSkill: this.activeSkill || "dsa",
-      appIcon: this.appIcon || "terminal",
-      selectedIcon: this.appIcon || "terminal",
+      appIcon: "open-mike",
+      selectedIcon: "open-mike",
       windowGap: windowManager.windowGap,
 
       speechProvider: speechService.provider || "whisper",
       azureKey: process.env.AZURE_SPEECH_KEY || "",
       azureRegion: process.env.AZURE_SPEECH_REGION || "",
       whisperCommand: process.env.WHISPER_COMMAND || "",
-      whisperModel: process.env.WHISPER_MODEL || "small",
+      whisperModel: process.env.WHISPER_MODEL || "base",
       whisperLanguage: process.env.WHISPER_LANGUAGE || "auto",
       whisperDevice: process.env.WHISPER_DEVICE || "auto",
       whisperCaptureMode: process.env.WHISPER_CAPTURE_MODE ||
@@ -1796,153 +1789,36 @@ class ApplicationController {
     return Array.from(updated);
   }
 
-  updateAppIcon(iconKey) {
+  updateAppIcon() {
     try {
       const { app } = require("electron");
-      const path = require("path");
-      const fs = require("fs");
-
-      // Icon mapping for available icons in assests/icons folder
-      const iconPaths = {
-        terminal: "assests/icons/terminal.png",
-        activity: "assests/icons/activity.png",
-        settings: "assests/icons/settings.png",
-      };
-
-      // App name mapping for stealth mode
-      const appNames = {
-        terminal: "Terminal ",
-        activity: "Activity Monitor ",
-        settings: "System Settings ",
-      };
-
-      const iconPath = iconPaths[iconKey];
-      const appName = appNames[iconKey];
-
-      if (!iconPath) {
-        logger.error("Invalid icon key", { iconKey });
-        return { success: false, error: "Invalid icon key" };
-      }
-
-      const fullIconPath = path.resolve(__dirname, iconPath);
-
-      if (!fs.existsSync(fullIconPath)) {
-        logger.error("Icon file not found", {
-          iconKey,
-          iconPath: fullIconPath,
-        });
-        return { success: false, error: "Icon file not found" };
-      }
-
-      // Set app icon for dock/taskbar
-      if (process.platform === "darwin") {
-        // macOS - update dock icon (only if dock is available)
-        if (app.dock) {
-          app.dock.setIcon(fullIconPath);
-
-          // Force dock refresh with multiple attempts
-          const retryDockIcon = () => {
-            try { app.dock.setIcon(fullIconPath); } catch (_) { /* dock may not exist */ }
-          };
-          setTimeout(retryDockIcon, 100);
-          setTimeout(retryDockIcon, 500);
-        }
-      } else {
-        // Windows/Linux - update window icons
-        windowManager.windows.forEach((window, type) => {
-          if (window && !window.isDestroyed()) {
-            window.setIcon(fullIconPath);
-          }
+      const iconPath = path.resolve(__dirname, "assests/icons/app-icon.png");
+      app.setName("Open Mike");
+      process.title = "Open Mike";
+      if (fs.existsSync(iconPath)) {
+        if (process.platform === "darwin" && app.dock) app.dock.setIcon(iconPath);
+        else windowManager.windows.forEach((window) => {
+          if (window && !window.isDestroyed()) window.setIcon(iconPath);
         });
       }
-
-      // Update app name for stealth mode
-      this.updateAppName(appName, iconKey);
-
-      logger.info("App icon and name updated successfully", {
-        iconKey,
-        appName,
-        iconPath: fullIconPath,
-        platform: process.platform,
-        fileExists: fs.existsSync(fullIconPath),
+      windowManager.windows.forEach((window, type) => {
+        if (window && !window.isDestroyed()) window.setTitle(type === "main" ? "Open Mike" : type === "llmResponse" ? "Open Mike — Response" : type === "chat" ? "Open Mike — Chat" : type === "settings" ? "Open Mike — Settings" : "Open Mike");
       });
-
-      this.appIcon = iconKey;
+      this.appIcon = "open-mike";
       return { success: true };
     } catch (error) {
-      logger.error("Failed to update app icon", {
-        error: error.message,
-        stack: error.stack,
-      });
+      logger.error("Failed to set Open Mike app identity", { error: error.message });
       return { success: false, error: error.message };
     }
   }
 
-  updateAppName(appName, iconKey) {
-    try {
-      const { app } = require("electron");
-
-      // Force update process title for Activity Monitor stealth - CRITICAL
-      process.title = appName;
-
-      // Set app name in dock (macOS) - this affects the dock and Activity Monitor
-      if (process.platform === "darwin") {
-        // Multiple attempts to ensure the name sticks
-        app.setName(appName);
-
-        // Clear dock badge and reset
-        if (app.dock) {
-          app.dock.setBadge("");
-          // Force dock refresh
-          setTimeout(() => {
-            app.dock.setIcon(
-              require("path").resolve(__dirname, `assests/icons/${iconKey}.png`)
-            );
-          }, 50);
-        }
-      }
-
-      // Set app user model ID for Windows taskbar grouping (Windows only)
-      if (process.platform === "win32") {
-        app.setAppUserModelId(`${appName.trim()}-${iconKey}`);
-      }
-
-      // Update all window titles to match the new app name
-      const windows = windowManager.windows;
-      windows.forEach((window, type) => {
-        if (window && !window.isDestroyed()) {
-          // Use stealth name for all windows
-          const stealthTitle = appName.trim();
-          window.setTitle(stealthTitle);
-        }
-      });
-
-      // Multiple force refreshes with increasing delays
-      const refreshTimes = [50, 100, 200, 500];
-      refreshTimes.forEach((delay) => {
-        setTimeout(() => {
-          process.title = appName;
-          if (process.platform === "darwin") {
-            app.setName(appName);
-            // Force update bundle display name
-            if (app.getName() !== appName) {
-              app.setName(appName);
-            }
-          }
-        }, delay);
-      });
-
-      logger.info("App name updated for stealth mode", {
-        appName,
-        processTitle: process.title,
-        appGetName: app.getName(),
-        iconKey,
-        platform: process.platform,
-      });
-    } catch (error) {
-      logger.error("Failed to update app name", { error: error.message });
-    }
+  updateAppName() {
+    const { app } = require("electron");
+    app.setName("Open Mike");
+    process.title = "Open Mike";
+    return { success: true };
   }
+
 }
 
 const gotSingleInstanceLock = app.requestSingleInstanceLock();

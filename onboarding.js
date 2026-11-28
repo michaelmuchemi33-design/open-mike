@@ -44,6 +44,7 @@
     step: 0,
     openrouterKey: '',
     openrouterConfigured: false, // a key already exists in .env from a prior run
+    openrouterTested: false,
     speechProvider: null, // 'whisper' | 'azure' | 'skip'
     azureKey: '',
     azureRegion: '',
@@ -135,8 +136,8 @@
       case 'welcome':
         return true;
       case 'apikey':
-        // A key already in .env is enough — don't force a re-entry.
-        return !!state.openrouterKey.trim() || state.openrouterConfigured;
+        // Existing keys must pass a real API request before onboarding completes.
+        return state.openrouterTested;
       case 'speech':
         if (state.speechProvider === 'azure') {
           return !!state.azureKey.trim() && !!state.azureRegion.trim();
@@ -158,6 +159,7 @@
   const openrouterInput = $('#openrouterKey');
   const toggleVis = $('#toggleVis');
   const keyStatus = $('#keyStatus');
+  const testOpenRouterBtn = $('#testOpenRouterBtn');
 
   function setKeyStatus(state_, text) {
     keyStatus.className = `status-pill ${state_}`;
@@ -178,6 +180,7 @@
 
   openrouterInput.addEventListener('input', () => {
     state.openrouterKey = openrouterInput.value.trim();
+    state.openrouterTested = false;
     if (!state.openrouterKey) {
       keyStatus.style.display = 'none';
     } else if (keyStatus.classList.contains('success')) {
@@ -194,6 +197,32 @@
       ? '<i class="fas fa-eye"></i>'
       : '<i class="fas fa-eye-slash"></i>';
   });
+
+  if (testOpenRouterBtn) {
+    testOpenRouterBtn.addEventListener('click', async () => {
+      const key = openrouterInput.value.trim();
+      if (!key) {
+        setKeyStatus('error', 'Paste your OpenRouter key first');
+        return;
+      }
+      testOpenRouterBtn.disabled = true;
+      setKeyStatus('testing', 'Saving key and testing OpenRouter…');
+      try {
+        const saved = await window.electronAPI.saveSettings({ openrouterKey: key });
+        if (!saved || saved.success === false) throw new Error(saved?.error || 'Could not save the API key');
+        const result = await window.electronAPI.testOpenRouterConnection();
+        if (!result?.success) throw new Error(result?.error || 'OpenRouter connection failed');
+        state.openrouterKey = key;
+        state.openrouterTested = true;
+        setKeyStatus('success', `Connected in ${result.latency} ms · ${result.model || 'OpenRouter'}`);
+      } catch (error) {
+        state.openrouterTested = false;
+        setKeyStatus('error', error.message || 'OpenRouter connection failed');
+      } finally {
+        testOpenRouterBtn.disabled = false;
+      }
+    });
+  }
 
   // ── Wire up: Speech choices ───────────────────────────────────────
   $$('#speechChoices .choice-card').forEach((card) => {
@@ -332,7 +361,7 @@
           'Python 3.10+ must be on PATH (download from python.org if missing).',
           'A new <code>.venv-whisper\\</code> folder will be created in the app directory.',
           'Whisper will be installed into that venv (pip download, no admin rights needed).',
-          'First transcription downloads the <code>small</code> model (~461 MB).',
+          'First transcription downloads the <code>base</code> model (faster/lighter than small).',
         ],
       },
       darwin: {
@@ -341,7 +370,7 @@
           'Uses your existing Python 3 (install via Homebrew if missing).',
           'A new <code>.venv-whisper/</code> folder is created in the app data directory.',
           'Whisper installs into that venv — no <code>sudo</code> required.',
-          'First transcription downloads the <code>small</code> model (~461 MB).',
+          'First transcription downloads the <code>base</code> model (faster/lighter than small).',
         ],
       },
       other: {
@@ -350,7 +379,7 @@
           'Uses your system Python 3 (needs <code>python3-venv</code> on Debian/Ubuntu).',
           'A new <code>.venv-whisper/</code> folder is created in the app data directory.',
           'Whisper installs into that venv — avoids the externally-managed-environment error.',
-          'First transcription downloads the <code>small</code> model (~461 MB).',
+          'First transcription downloads the <code>base</code> model (faster/lighter than small).',
         ],
       },
     };
@@ -422,7 +451,7 @@
     }
 
     try {
-      const r = await window.electronAPI.downloadWhisperModel('small');
+      const r = await window.electronAPI.downloadWhisperModel('base');
       state.modelDownloading = false;
       if (r.ok) {
         state.modelDownloaded = true;
@@ -514,13 +543,11 @@
     const name = currentScreenName();
     if (!canAdvance()) {
       // Lightly nudge the user
-      if (name === 'apikey') setKeyStatus('error', 'Enter a OpenRouter API key');
+      if (name === 'apikey') setKeyStatus('error', 'Test a valid OpenRouter API key before continuing');
       return;
     }
 
-    // Persist settings on speech selection (Azure path), since we
-    // already saved openrouterKey on test; do it here too if user skipped
-    // testing.
+    // Persist the verified OpenRouter key in case it was tested earlier.
     if (name === 'apikey' && state.openrouterKey && window.electronAPI) {
       try {
         await window.electronAPI.saveSettings({ openrouterKey: state.openrouterKey });
@@ -660,12 +687,23 @@
   if (window.electronAPI && window.electronAPI.getFirstRunStatus) {
     window.electronAPI.getFirstRunStatus().then((s) => {
       if (s && s.openrouterConfigured) {
-        // We can't read the key back (settings returns empty for keys),
-        // but we can mark status as success if the env file already has one
-        // and let the user advance without retyping it.
         state.openrouterConfigured = true;
-        setKeyStatus('success', 'Already configured — click Continue');
         openrouterInput.placeholder = '•••••••••••••••• (already set)';
+        setKeyStatus('testing', 'Checking saved OpenRouter key…');
+        window.electronAPI.testOpenRouterConnection().then((result) => {
+          if (result?.success) {
+            state.openrouterTested = true;
+            setKeyStatus('success', `Saved key verified in ${result.latency} ms`);
+          } else {
+            state.openrouterConfigured = false;
+            state.openrouterTested = false;
+            setKeyStatus('error', result?.error || 'Saved key is not working. Enter a new key.');
+          }
+        }).catch((error) => {
+          state.openrouterConfigured = false;
+          state.openrouterTested = false;
+          setKeyStatus('error', error.message || 'Could not test saved OpenRouter key');
+        });
       }
     }).catch(() => {});
   }
