@@ -40,6 +40,52 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     };
 
+    const uploadCVButton = document.getElementById('uploadCVButton');
+    const clearCVButton = document.getElementById('clearCVButton');
+    const cvProfileStatus = document.getElementById('cvProfileStatus');
+
+    const refreshCVProfile = async () => {
+        if (!cvProfileStatus || !window.electronAPI?.getCVProfile) return;
+        try {
+            const profile = await window.electronAPI.getCVProfile();
+            cvProfileStatus.textContent = profile
+                ? `Loaded: ${profile.filename} (${Number(profile.characters || 0).toLocaleString()} characters)`
+                : 'No CV added yet.';
+        } catch (error) {
+            cvProfileStatus.textContent = `Could not load CV profile: ${error.message}`;
+        }
+    };
+
+    if (uploadCVButton) {
+        uploadCVButton.addEventListener('click', async () => {
+            if (!window.electronAPI?.uploadCVProfile) return;
+            uploadCVButton.disabled = true;
+            if (cvProfileStatus) cvProfileStatus.textContent = 'Reading CV…';
+            try {
+                const result = await window.electronAPI.uploadCVProfile();
+                if (result?.success && cvProfileStatus) {
+                    cvProfileStatus.textContent = `Loaded: ${result.filename} (${Number(result.characters || 0).toLocaleString()} characters)`;
+                } else if (!result?.canceled && cvProfileStatus) {
+                    cvProfileStatus.textContent = 'The CV could not be imported.';
+                } else {
+                    await refreshCVProfile();
+                }
+            } catch (error) {
+                if (cvProfileStatus) cvProfileStatus.textContent = error.message || 'CV import failed.';
+            } finally {
+                uploadCVButton.disabled = false;
+            }
+        });
+    }
+
+    if (clearCVButton) {
+        clearCVButton.addEventListener('click', async () => {
+            if (!window.electronAPI?.clearCVProfile) return;
+            const result = await window.electronAPI.clearCVProfile();
+            if (cvProfileStatus) cvProfileStatus.textContent = result?.success ? 'CV removed from this device.' : 'Could not remove the CV profile.';
+        });
+    }
+
     // Close button handler
     if (closeButton) {
         closeButton.addEventListener('click', () => {
@@ -333,6 +379,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // Request settings on load
     setTimeout(() => {
         requestCurrentSettings();
+        refreshCVProfile();
     }, 200);
 
     // ESC key to close
