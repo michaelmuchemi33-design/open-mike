@@ -1,6 +1,6 @@
 {
   "name": "open-mike",
-  "version": "1.8.9",
+  "version": "1.9.0",
   "description": "OpenRouter-powered visible desktop AI assistant",
   "main": "main.js",
   "scripts": {
