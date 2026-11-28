@@ -451,6 +451,14 @@ class ApplicationController {
       return speechService.getStatus();
     });
 
+    // Surface renderer microphone permission / capture failures in the visible UI.
+    ipcMain.on("speech-capture-error", (_event, data) => {
+      const message = String(data?.message || 'Microphone capture failed. Check Windows microphone permissions and input device.');
+      logger.error('Renderer microphone capture failed', { error: message });
+      speechService.emit('error', message);
+      speechService.stopRecording();
+    });
+
     // Raw PCM audio captured by the renderer's Web Audio API (Windows Whisper path)
     ipcMain.on("audio-chunk", (_event, data) => {
       if (data && data.buffer) {
@@ -1553,7 +1561,8 @@ class ApplicationController {
       selectedIcon: "open-mike",
       windowGap: windowManager.windowGap,
 
-      speechProvider: speechService.provider || "whisper",
+      speechProvider: speechService.provider || "openrouter",
+      openrouterModel: process.env.OPENROUTER_MODEL || "openrouter/free",
       azureKey: process.env.AZURE_SPEECH_KEY || "",
       azureRegion: process.env.AZURE_SPEECH_REGION || "",
       whisperCommand: process.env.WHISPER_COMMAND || "",
@@ -1603,8 +1612,11 @@ class ApplicationController {
       // Writing to .env ensures they survive app restarts and are picked
       // up the next time the app boots.
       const envUpdates = {};
-      if (settings.speechProvider === "azure" || settings.speechProvider === "whisper") {
+      if (["azure", "whisper", "openrouter"].includes(settings.speechProvider)) {
         envUpdates.SPEECH_PROVIDER = settings.speechProvider;
+      }
+      if (settings.openrouterModel !== undefined) {
+        envUpdates.OPENROUTER_MODEL = String(settings.openrouterModel || "openrouter/free").trim() || "openrouter/free";
       }
       if (settings.azureKey !== undefined) {
         envUpdates.AZURE_SPEECH_KEY = settings.azureKey;
@@ -1642,15 +1654,19 @@ class ApplicationController {
       // equal and skip the speech re-init below (the exact stale-mic-after-install
       // bug the re-init guards against).
       const prevWhisperCommand = process.env.WHISPER_COMMAND || '';
+      const prevOpenRouterKey = process.env.OPENROUTER_API_KEY || '';
+      const prevOpenRouterModel = process.env.OPENROUTER_MODEL || 'openrouter/free';
 
       const persistedKeys = this.persistEnvUpdates(envUpdates);
+      const openRouterKeyChanged = settings.openrouterKey !== undefined && prevOpenRouterKey !== String(settings.openrouterKey || '');
+      const openRouterModelChanged = settings.openrouterModel !== undefined && prevOpenRouterModel !== String(settings.openrouterModel || 'openrouter/free');
 
       // If the OpenRouter key was just saved, reinitialize the LLM service
       // so the new client picks up the key. Without this, the test-
       // connection button in the onboarding wizard fails with
       // "Service not initialized" because the client was first created
       // at app startup, before any key was set.
-      if (settings.openrouterKey !== undefined && envUpdates.OPENROUTER_API_KEY !== undefined) {
+      if ((settings.openrouterKey !== undefined && envUpdates.OPENROUTER_API_KEY !== undefined) || openRouterModelChanged) {
         try {
           llmService.initializeClient();
           logger.info("LLM service reinitialized after OpenRouter key update");
@@ -1670,7 +1686,7 @@ class ApplicationController {
       const providerChanged = settings.speechProvider && speechService.provider !== settings.speechProvider;
       const whisperCommandChanged = settings.whisperCommand !== undefined &&
         prevWhisperCommand !== String(settings.whisperCommand || '');
-      if (providerChanged || whisperCommandChanged) {
+      if (providerChanged || whisperCommandChanged || openRouterKeyChanged) {
         try {
           speechService.initializeClient();
           this.speechAvailable = speechService.isAvailable
