@@ -10,7 +10,7 @@ const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
 const packageJson = JSON.parse(read('package.json'));
 const lockJson = JSON.parse(read('package-lock.json'));
 
-assert.strictEqual(packageJson.version, '1.9.0', 'package.json must be v1.9.0');
+assert.strictEqual(packageJson.version, '1.9.1', 'package.json must be v1.9.1');
 assert.strictEqual(lockJson.version, packageJson.version, 'lockfile root version must match package.json');
 assert.strictEqual(lockJson.packages[''].version, packageJson.version, 'lockfile package version must match package.json');
 
@@ -65,9 +65,23 @@ for (const channel of ['upload-cv-profile', 'get-cv-profile', 'clear-cv-profile'
   assert(main.includes(channel), `Missing CV IPC channel: ${channel}`);
 }
 
+const windowManager = read('src/managers/window.manager.js');
+assert(windowManager.includes("window.setAlwaysOnTop(true, level)"), 'Visible overlay must be pinned above browser windows');
+assert(windowManager.includes("window.setContentProtection(false)"), 'Overlay must remain visible in screen capture');
+assert(windowManager.includes('win.showInactive()'), 'Overlay should not steal browser keyboard focus');
+assert(windowManager.includes("const level = process.platform === 'win32' ? 'screen-saver' : 'floating'"), 'Windows overlay topmost level missing');
+const recordingHandler = windowManager.match(/handleRecordingStarted\\(\\) \\{([\\s\\S]*?)\\n  \\}/);
+assert(recordingHandler, 'Recording handler missing');
+assert(!recordingHandler[1].includes('showChatWindow'), 'Recording must not open the large chat window');
+assert(windowManager.includes('this.isOverlayWindowType(type)'), 'Overlay window type separation missing');
+
+const mainSource = read('main.js');
+assert(mainSource.includes("WHISPER_RESPONSE_TARGET || 'overlay'"), 'Overlay-only voice response default missing');
+assert(mainSource.includes('getVoiceResponseTarget()'), 'Voice response target selection missing');
+
 const settings = read('settings.html');
 assert.strictEqual((settings.match(/id=["']openrouterModel["']/g) || []).length, 1, 'OpenRouter model field must exist exactly once');
 assert(settings.includes('uploadCVButton'), 'CV upload control missing');
 
-console.log('Open Mike 1.9.0 smoke checks passed.');
-console.log(`Checked ${jsFiles.length} JavaScript files, HTML IDs, package versions, OpenRouter STT, LLM, and CV wiring.`);
+console.log('Open Mike 1.9.1 smoke checks passed.');
+console.log(`Checked ${jsFiles.length} JavaScript files, HTML IDs, package versions, OpenRouter STT, LLM, CV wiring, and visible overlay behaviour.`);
