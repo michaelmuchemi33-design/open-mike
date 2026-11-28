@@ -1,7 +1,7 @@
 const path = require("path");
 const fs = require("fs");
 const { fileURLToPath } = require("url");
-const { app, BrowserWindow, globalShortcut, session, ipcMain } = require("electron");
+const { app, BrowserWindow, globalShortcut, session, ipcMain, dialog } = require("electron");
 
 // ── Resolve a stable .env location ──
 // In packaged builds process.cwd() is unstable and frequently read-only
@@ -103,6 +103,7 @@ process.on("unhandledRejection", (reason) => {
 const captureService = require("./src/services/capture.service");
 const speechService = require("./src/services/speech.service");
 const llmService = require("./src/services/llm.service");
+const cvProfileService = require("./src/services/cv-profile.service");
 
 // Managers
 const windowManager = require("./src/managers/window.manager");
@@ -226,6 +227,8 @@ class ApplicationController {
     try {
       this.setupPermissions();
       this.setupNetworkConfiguration();
+      const savedCVProfile = cvProfileService.load();
+      if (savedCVProfile?.text) llmService.setCVProfile(savedCVProfile.text);
 
       // Small delay to ensure desktop/space detection is accurate
       await new Promise((resolve) => setTimeout(resolve, 200));
@@ -437,6 +440,30 @@ class ApplicationController {
       }
     });
     
+    ipcMain.handle("get-cv-profile", () => {
+      const profile = cvProfileService.load();
+      if (profile?.text) llmService.setCVProfile(profile.text);
+      return profile ? { filename: profile.filename, importedAt: profile.importedAt, characters: profile.characters } : null;
+    });
+
+    ipcMain.handle("upload-cv-profile", async () => {
+      const result = await dialog.showOpenDialog({
+        title: "Choose your CV for interview practice",
+        properties: ["openFile"],
+        filters: [{ name: "CV documents", extensions: ["docx", "txt", "md", "rtf"] }]
+      });
+      if (result.canceled || !result.filePaths?.[0]) return { canceled: true };
+      const profile = await cvProfileService.importFile(result.filePaths[0]);
+      llmService.setCVProfile(profile.text);
+      return { success: true, filename: profile.filename, importedAt: profile.importedAt, characters: profile.characters };
+    });
+
+    ipcMain.handle("clear-cv-profile", () => {
+      const success = cvProfileService.clear();
+      llmService.setCVProfile("");
+      return { success };
+    });
+
     ipcMain.handle("get-speech-availability", () => {
       return speechService.isAvailable ? speechService.isAvailable() : false;
     });
