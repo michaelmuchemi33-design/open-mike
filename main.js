@@ -1641,6 +1641,7 @@ class ApplicationController {
       const envUpdates = {};
       if (["azure", "whisper", "openrouter"].includes(settings.speechProvider)) {
         envUpdates.SPEECH_PROVIDER = settings.speechProvider;
+        envUpdates.OPEN_MIKE_LOCAL_WHISPER = settings.speechProvider === "whisper" ? "true" : "false";
       }
       if (settings.openrouterModel !== undefined) {
         envUpdates.OPENROUTER_MODEL = String(settings.openrouterModel || "openrouter/free").trim() || "openrouter/free";
