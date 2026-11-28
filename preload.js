@@ -42,6 +42,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   hideSettings: () => ipcRenderer.invoke('hide-settings'),
   getSettings: () => ipcRenderer.invoke('get-settings'),
   saveSettings: (settings) => ipcRenderer.invoke('save-settings', settings),
+  getCVProfile: () => ipcRenderer.invoke('get-cv-profile'),
+  uploadCVProfile: () => ipcRenderer.invoke('upload-cv-profile'),
+  clearCVProfile: () => ipcRenderer.invoke('clear-cv-profile'),
 
   // First-run onboarding
   getFirstRunStatus: () => ipcRenderer.invoke('get-first-run-status'),
