@@ -1285,9 +1285,19 @@ class SpeechService extends EventEmitter {
   _getConfiguredProvider() {
     const provider = String(this._getSetting('speechProvider') || process.env.SPEECH_PROVIDER || '').trim().toLowerCase();
 
-    if (provider === 'azure' || provider === 'whisper' || provider === 'openrouter') {
+    if (provider === 'azure' || provider === 'openrouter') {
       return provider;
     }
+
+    const hasOpenRouterKey = !!(process.env.OPENROUTER_API_KEY || config.getApiKey('OPENROUTER'));
+    // Existing installs commonly have SPEECH_PROVIDER=whisper from the old
+    // Python setup wizard. Migrate that default to cloud Turbo when an
+    // OpenRouter key exists, unless the user explicitly chose local Whisper
+    // in the new Settings UI.
+    if (provider === 'whisper' && hasOpenRouterKey && process.env.OPEN_MIKE_LOCAL_WHISPER !== 'true') {
+      return 'openrouter';
+    }
+    if (provider === 'whisper') return 'whisper';
 
     const hasAzure = !!((this._getSetting('azureKey') || process.env.AZURE_SPEECH_KEY) &&
       (this._getSetting('azureRegion') || process.env.AZURE_SPEECH_REGION));
